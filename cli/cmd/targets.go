@@ -27,12 +27,13 @@ const (
 	targetClaude   target = "claude"
 	targetOpencode target = "opencode"
 	targetKimi     target = "kimi"
+	targetPi       target = "pi"
 )
 
 // allTargets is the canonical order. Detection, announcement, selection and
 // installation all work in it, so output never depends on map iteration order
 // or on the order the user happened to type --target in.
-var allTargets = []target{targetClaude, targetOpencode, targetKimi}
+var allTargets = []target{targetClaude, targetOpencode, targetKimi, targetPi}
 
 // label is how a target is named to the user.
 func (t target) label() string {
@@ -43,6 +44,8 @@ func (t target) label() string {
 		return "opencode"
 	case targetKimi:
 		return "Kimi Code CLI"
+	case targetPi:
+		return "Pi"
 	}
 	return string(t)
 }
@@ -56,6 +59,8 @@ func parseTarget(s string) (target, error) {
 		return targetOpencode, nil
 	case "kimi", "kimi-code":
 		return targetKimi, nil
+	case "pi", "pi-coding-agent":
+		return targetPi, nil
 	}
 	return "", fmt.Errorf("unknown target %q (valid: %s)", s, targetIDs())
 }
@@ -76,6 +81,7 @@ type detection struct {
 	claude   bool
 	opencode bool
 	kimi     kimiDetection
+	pi       piDetection
 }
 
 // has reports whether devexp can install for t.
@@ -87,6 +93,8 @@ func (d detection) has(t target) bool {
 		return d.opencode
 	case targetKimi:
 		return d.kimi.status == kimiOK
+	case targetPi:
+		return d.pi.status == piOK
 	}
 	return false
 }
@@ -109,6 +117,9 @@ func (d detection) notices() []string {
 	if n := d.kimi.notice(); n != "" {
 		out = append(out, n)
 	}
+	if n := d.pi.notice(); n != "" {
+		out = append(out, n)
+	}
 	return out
 }
 
@@ -116,6 +127,11 @@ func (d detection) notices() []string {
 func (d detection) why(t target) string {
 	if t == targetKimi {
 		if n := d.kimi.notice(); n != "" {
+			return n
+		}
+	}
+	if t == targetPi {
+		if n := d.pi.notice(); n != "" {
 			return n
 		}
 	}
@@ -195,6 +211,7 @@ func detectTargets() detection {
 		claude:   commandExists("claude"),
 		opencode: commandExists("opencode"),
 		kimi:     detectKimi(),
+		pi:       detectPi(),
 	}
 }
 

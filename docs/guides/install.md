@@ -28,7 +28,7 @@ You can also grab a binary manually from the [Releases page](https://github.com/
 
 If you're contributing to the toolkit — editing agents, skills, or hooks — clone the repo and use `install.sh`. `install.sh` is now a thin wrapper: if `bin/devexp` doesn't exist yet it stages the embedded assets and builds the `devexp` Go CLI from `cli/` (requires a local Go toolchain), then execs `devexp install` with whatever flags you pass through (`install.sh:7-22`). Because `devexp` prefers live files on disk over its embedded copies, asset edits never need a rebuild — only changes to the Go code under `cli/` do (see [Updating](#updating)).
 
-The installer is CLI-agnostic. It detects which AI coding CLI(s) are installed and, when more than one is present, asks which to target (`cli/cmd/targets.go`). Supported CLIs: **Claude Code**, **opencode** and **Kimi Code CLI**. Kimi Code installs MCP servers, agents, skills and hooks — see [Kimi Code CLI](#kimi-code-cli) below.
+The installer is CLI-agnostic. It detects which AI coding CLI(s) are installed and, when more than one is present, asks which to target (`cli/cmd/targets.go`). Supported CLIs: **Claude Code**, **opencode**, **Kimi Code CLI** and **Pi**. Kimi Code and Pi install MCP servers, agents, skills and hooks — see [Kimi Code CLI](#kimi-code-cli) and [Pi](#pi) below.
 
 ```bash
 ./install.sh                         # interactive wizard
@@ -57,6 +57,7 @@ Passing any of `--dry-run`, `--reinstall-mcps`, `--mcps-only`, `--agents-only`, 
 - **Claude Code**: copies agents to `~/.claude/agents/`, skill directories to `~/.claude/skills/`, registers MCPs via `claude mcp add`, and registers enabled hooks in `~/.claude/settings.json` (`cli/cmd/install_claude.go`)
 - **opencode**: transforms agent frontmatter (model aliases, tool mapping, adds `mode: subagent`) and installs to `~/.config/opencode/agents/`; each skill's `SKILL.md` goes to `~/.config/opencode/commands/<name>.md`; MCPs are written to the `mcp` key of `~/.config/opencode/config.json` (a `config.json` that isn't strict JSON — including one with comments or trailing commas, which opencode itself accepts — or whose top level or `mcp` isn't an object is left untouched: the MCP step is skipped with a warning naming the file and the servers to add by hand, and agents, skills and hooks still install. With `--mcps-only` it is an error); the hook plugin goes to `~/.config/opencode/plugins/` — the entry `devexp.js` plus `devexp/` holding the selected modules, `utils.js`, `package.json` and the `hooks.json` selection (`cli/cmd/install_opencode.go`, `cli/internal/hooks/opencode.go`). With every hook disabled no plugin is installed
 - **Kimi Code CLI**: merges MCPs into the `mcpServers` key of `$KIMI_CODE_HOME/mcp.json`, resolving `${VAR}` first because Kimi expands nothing; entries devexp did not write are never touched, an unchanged file is not rewritten, and an `mcp.json` devexp cannot parse is left alone with a warning. Agents, skills and hooks are installed too (`cli/cmd/install_kimi.go`, `cli/internal/mcp/kimi.go`, `cli/internal/hooks/kimi_install.go`)
+- **Pi**: merges MCPs into the `mcpServers` key of `$PI_CODING_AGENT_DIR/mcp.json` (default `~/.pi/agent`) by the same rules, writing resolved values escaped so Pi never expands or runs them; agents, skills and the hooks extension are installed too (`cli/cmd/install_pi.go`, `cli/internal/mcp/pi.go`, `cli/internal/hooks/pi.go`)
 - Backs up existing agents and skills before overwriting — **Claude Code target only**; the opencode install has no backup step (`backupExisting` / `backupExistingDirs` are called only from `cli/cmd/install_claude.go`)
 - The install script is **idempotent** — safe to run multiple times
 
@@ -195,7 +196,7 @@ Shows every add, update, and removal devexp would make — including stale-file 
 
 **Behavior:**
 - Refuses to run (nothing is read or removed, exit 1) when `HOME` is unset, empty or not an absolute path — every path it removes from is built from `HOME`
-- Detects which CLIs have devexp agents installed — plus a Kimi install, by its manifest — and asks which to remove from only when more than one is found. The prompt lists the CLIs actually detected and takes comma-separated numbers, or `a` for all; `--yes`/`-y`, in any argument position, skips it and removes from every one of them
+- Detects which CLIs have devexp agents installed — plus a Kimi or Pi install, by its manifest — and asks which to remove from only when more than one is found. The prompt lists the CLIs actually detected and takes comma-separated numbers, or `a` for all; `--yes`/`-y`, in any argument position, skips it and removes from every one of them
 - Removes agents from the appropriate directory for each CLI
 - Never removes an agent or skill through an `agents/` or `skills/` directory that is a symlink or behind one (resolved from `HOME`, as in [Stale-file cleanup](#stale-file-cleanup)), and never removes one that is itself a symlink. Before the confirmation it lists them instead: `<dir> is a symlink — devexp never removes files through it; remove these by hand:` (or `<dir> is behind a symlink (it resolves to <real dir>) — …`) followed by the paths, and `<path> is a symlink — left untouched (devexp never removes one)`. A symlinked entry is reported as a symlink even inside a symlinked directory (#128)
   - Each entry is checked again right before it is removed, because the confirmation can wait indefinitely: one that has become a symlink, or whose directory has, is left untouched with `<path> changed since the preview … — left untouched`
@@ -216,28 +217,29 @@ Shows every add, update, and removal devexp would make — including stale-file 
 - If either python step fails in some other way, `uninstall.sh` prints a warning and carries on instead of stopping.
 
 - **Kimi Code CLI**: the whole install — agents, skills, `mcp.json` entries, the `config.toml` hooks block, the copied hook scripts and the manifest — is removed by the hidden `devexp uninstall --target kimi`, because nothing in that root identifies devexp's files except the manifest. It is found the same way as the opencode command (`DEVEXP_BIN`, then `bin/devexp`, then `PATH`), previewed with its `--dry-run`, and its absence leaves the Kimi install in place with a warning while the rest of the uninstall completes.
+- **Pi**: the same, through `devexp uninstall --target pi`: agents, skills, `mcp.json` entries, the hooks extension (`extensions/devexp.js` and `extensions/devexp/`, together or not at all) and the manifest. Your own agents, extensions and MCP entries in that root are left alone.
   - Each step reuses the installer's own function, so removal cannot drift from installation: the hooks block goes **before** the scripts it points at (a registered command whose script is missing is a silent allow), skills go before agents, and an `mcp.json` entry is removed only while its fingerprint still matches what devexp recorded — one you have edited since stays, and stops being tracked.
   - The same symlink rules as everywhere else: nothing is removed through a `$KIMI/agents` or `$KIMI/skills` that is a symlink or behind one, and an entry that is itself a symlink is left alone. Note that the guard resolves from the Kimi root's *parent*, not from `HOME`, so it still works with a `$KIMI_CODE_HOME` outside your home directory.
   - What could not be removed stays in the manifest so a later run can finish; the manifest itself is deleted only once nothing of devexp's is left, and never when it is a symlink.
   - **Kept on purpose**, and said so at the end of the run: `$KIMI/.devexp-backup-*` (your pre-install copies) and `~/.claude/agent-memory` (shared with Claude Code).
 
-> `uninstall.sh` predates the Go CLI and doesn't fully match it — e.g. it never removes opencode skills from `~/.config/opencode/commands/` or the Claude Code and opencode `.devexp-manifest.json` files (the Kimi one is removed). See [Known gaps](../architecture/overview.md#known-gaps).
+> `uninstall.sh` predates the Go CLI and doesn't fully match it — e.g. it never removes opencode skills from `~/.config/opencode/commands/` or the Claude Code and opencode `.devexp-manifest.json` files (the Kimi and Pi ones are removed). See [Known gaps](../architecture/overview.md#known-gaps).
 
 ---
 
 ## CLI Installation Paths
 
-`$KIMI` below is `$KIMI_CODE_HOME`, or `~/.kimi-code` when that is unset (`kimiTargetPaths` in `cli/cmd/paths.go`). MCP servers, agents, skills and hooks are all installed there.
+`$KIMI` below is `$KIMI_CODE_HOME`, or `~/.kimi-code` when that is unset (`kimiTargetPaths` in `cli/cmd/paths.go`). `$PI` is `$PI_CODING_AGENT_DIR` (a leading `~` expanded, as Pi does), or `~/.pi/agent` when that is unset (`piTargetPaths`). For both, MCP servers, agents, skills and hooks are all installed under that one root.
 
-| Component | Claude Code | opencode | Kimi Code CLI |
-|-----------|-------------|----------|---------------|
-| Agents | `~/.claude/agents/` | `~/.config/opencode/agents/` (transformed) | `$KIMI/agents/` (transformed) |
-| Skills | `~/.claude/skills/` | `~/.config/opencode/commands/` (flat `.md`, `name:` stripped) | `$KIMI/skills/<name>/` (with supporting files) |
-| Hooks | `~/.claude/settings.json` (shell scripts) | `~/.config/opencode/plugins/devexp.js` + `devexp/` (selected modules, `utils.js`, `package.json`, `hooks.json`) | marked `[[hooks]]` block in `$KIMI/config.toml`, running `$KIMI/hooks/kimi/adapter.sh` + the copied guards |
-| MCPs | via `claude mcp add` | `mcp` key of `~/.config/opencode/config.json` | `mcpServers` key of `$KIMI/mcp.json` |
-| `CLAUDE.md` / `AGENTS.md` | `~/.claude/CLAUDE.md` | `~/.config/opencode/AGENTS.md` (or project root) | Kimi reads `AGENTS.md`, never `CLAUDE.md` |
-| Agent tools | All Claude tools | `read/write/edit/bash/glob/grep/webfetch/websearch` only | Own tool names (`FetchURL`, `TodoList`, …) |
-| `Agent`, `Skill`, `Task*` tools | Supported | No opencode equivalent — dropped at transform | `Agent` and `Skill` as-is; `WebFetch`→`FetchURL`; all four `Task*` and `TodoWrite`→`TodoList`; anything else dropped and named in the output |
+| Component | Claude Code | opencode | Kimi Code CLI | Pi |
+|-----------|-------------|----------|---------------|----|
+| Agents | `~/.claude/agents/` | `~/.config/opencode/agents/` (transformed) | `$KIMI/agents/` (transformed) | `$PI/agents/<name>.md` (transformed) |
+| Skills | `~/.claude/skills/` | `~/.config/opencode/commands/` (flat `.md`, `name:` stripped) | `$KIMI/skills/<name>/` (with supporting files) | `$PI/skills/<name>/` (with supporting files) |
+| Hooks | `~/.claude/settings.json` (shell scripts) | `~/.config/opencode/plugins/devexp.js` + `devexp/` (selected modules, `utils.js`, `package.json`, `hooks.json`) | marked `[[hooks]]` block in `$KIMI/config.toml`, running `$KIMI/hooks/kimi/adapter.sh` + the copied guards | `$PI/extensions/devexp.js` + `devexp/` — the opencode modules, run by a Pi extension entry |
+| MCPs | via `claude mcp add` | `mcp` key of `~/.config/opencode/config.json` | `mcpServers` key of `$KIMI/mcp.json` | `mcpServers` key of `$PI/mcp.json` |
+| `CLAUDE.md` / `AGENTS.md` | `~/.claude/CLAUDE.md` | `~/.config/opencode/AGENTS.md` (or project root) | Kimi reads `AGENTS.md`, never `CLAUDE.md` | Pi reads both, so a project's `CLAUDE.md` index works as is |
+| Agent tools | All Claude tools | `read/write/edit/bash/glob/grep/webfetch/websearch` only | Own tool names (`FetchURL`, `TodoList`, …) | Pi's built-ins: `read/write/edit/bash/grep/find/ls` |
+| `Agent`, `Skill`, `Task*` tools | Supported | No opencode equivalent — dropped at transform | `Agent` and `Skill` as-is; `WebFetch`→`FetchURL`; all four `Task*` and `TodoWrite`→`TodoList`; anything else dropped and named in the output | `Skill`→`read` (Pi loads a skill by reading it); `Glob`→`find`; `Agent`, the web tools and `Task*` dropped and named in the output |
 
 ### Kimi Code CLI
 
@@ -283,7 +285,7 @@ Two `kimi` binaries exist. Kimi Code CLI answers `kimi --version` with a bare ve
 
 > `--target kimi` and `--model kimi` are unrelated: the first picks the Kimi Code CLI to install *for*, the second picks a Moonshot model for the agents' front matter (and is itself ignored when the target is Kimi, which has no per-agent model).
 
-> **`.devexp-manifest.json`**: devexp writes `~/.claude/.devexp-manifest.json`, `~/.config/opencode/.devexp-manifest.json` and `$KIMI/.devexp-manifest.json` to track which agent/skill files (and, for opencode, plugin files; for Kimi, which `mcp.json` entries and which hook scripts) it installed, so future updates can detect and remove what the toolkit no longer ships (see [Updating](#updating)). These are managed automatically — don't hand-edit them.
+> **`.devexp-manifest.json`**: devexp writes `~/.claude/.devexp-manifest.json`, `~/.config/opencode/.devexp-manifest.json`, `$KIMI/.devexp-manifest.json` and `$PI/.devexp-manifest.json` to track which agent/skill files (and, for opencode, plugin files; for Kimi, which `mcp.json` entries and which hook scripts; for Pi, which `mcp.json` entries and which extension files) it installed, so future updates can detect and remove what the toolkit no longer ships (see [Updating](#updating)). These are managed automatically — don't hand-edit them.
 
 > **Kimi Code CLI users — feature subset:**
 > Everything devexp ships installs for Kimi, but Kimi honours less of what those
@@ -354,3 +356,49 @@ Two `kimi` binaries exist. Kimi Code CLI answers `kimi --version` with a bare ve
 > multi-agent orchestration tools (`Agent`, `Skill`, `Task*`), persistent agent memory, and terminal colors. Hooks are installed for opencode, including the advisory lint/format/test-on-save hooks, and the three `graphify-*` hooks are on by default there (turn them off with `hooks.disabled`).
 > Skills that rely on agent spawning — including the `/deliver` and `/improve` orchestrators — will run in degraded mode.
 > **Claude Code is recommended for the full experience.**
+
+### Pi
+
+Pi (`@earendil-works/pi-coding-agent`) `0.99.0` or newer on `PATH` — the first release with built-in MCP — is detected and can be selected, in the wizard or with `--target pi` (alias `pi-coding-agent`). Like Kimi, it installs **MCP servers, agents, skills and hooks** into one root, records them in `$PI/.devexp-manifest.json`, and `./uninstall.sh` removes all of it again. Each `--*-only` flag installs its own kind and skips hooks. A `pi` that answers `--version` with anything but a version, or an older one, is skipped with the reason named.
+
+**Orca** is not a target: it launches Claude Code or Pi in a worktree and loads none of devexp's assets itself, so a Pi worker Orca starts gets everything below.
+
+**Skills** go to `$PI/skills/<name>/`, supporting files included. Pi implements the Agent Skills specification, so devexp checks every `SKILL.md` against it first (`CheckPiSkill`, `cli/internal/skills/pi.go`) — a `description` present and at most 1024 characters, a name that matches its directory in lowercase letters, digits and single hyphens — and does not install one that fails, saying which and why. Run one as `/skill:<name>`. References to `~/.claude/agents/<name>.md` are repointed at the Pi copies (`~/.pi/agent/agents/…` on the default root, the absolute path on a custom one); `~/.claude/agent-memory` is left as it is, shared with Claude Code.
+
+**Agents** go to `$PI/agents/<name>.md` with front matter rebuilt for the convention Pi subagent extensions read: `name`, `description`, `tools` (Pi tool names, comma-separated) and `model`. Pi has **no built-in subagents**. devexp's skills never need one — they read an agent's file and follow it in the session — and delegation works once an extension that registers a `subagent` tool is installed, such as the example Pi ships in `examples/extensions/subagent`. devexp does not install one; the run says when it finds none in `$PI/extensions/`. `model:` is written only when you pass `--model` (or set `model` in `devexp.config.json`), so which model a Pi subagent runs on otherwise stays with your own Pi setup.
+
+**MCP servers** are merged into `$PI/mcp.json` by Kimi's rules — your entries and keys untouched, devexp's own recorded by fingerprint, pruned when deselected, nothing written when nothing changed, a file devexp cannot parse refused untouched (`cli/internal/mcp/pi.go`). Two things are Pi's own:
+
+- **Pi expands values in `env` and `headers`**: `$NAME` and `${NAME}` are environment references, and a value that starts with `!` is *run as a shell command*. devexp resolves every value at install time, so it writes them escaped (`$` as `$$`, a leading `!` as `$!`) and Pi reads them back literally. A token that happens to contain `$` or start with `!` is never rewritten or executed.
+- **The legacy `sse` transport is rejected by Pi**, so an `sse` registry entry is skipped with the reason. One invalid entry costs Pi that server only, not the file; one of yours that Pi rejects is reported and left alone.
+
+If `settings.json` turns off Pi's built-in MCP extension (`"-builtin:mcp"`), the install says so: the servers are written but will not load until it is on again. Check with `pi mcp list`.
+
+**Hooks** run as a Pi extension: `$PI/extensions/devexp.js` (`hooks/pi/devexp-extension.js`) plus `$PI/extensions/devexp/` holding the selected **opencode** modules, `utils.js`, `package.json` and `hooks.json`. Pi loads the entry and never the directory on its own — it has no index file, and its `package.json` has no `pi` key. The entry adapts Pi's events to the opencode hook contract:
+
+- `tool_call` runs each module's `tool.execute.before`; the first one that throws **blocks the call** with its message, as under opencode. Pi's `read`/`write`/`edit` paths are resolved the way Pi resolves them (`~` expanded, a leading `@` dropped, relative to the session) before a guard sees them, and an `edit`'s new text is scanned in every form Pi accepts.
+- `tool_result` of a successful `write` or `edit` runs the on-save hooks, queued and advisory, as under opencode.
+- It **fails closed** like the opencode entry: a missing or empty `hooks.json`, or a security guard that will not load, blocks every tool call until devexp is re-installed.
+
+A hook is installed for Pi exactly when it is for opencode; a `pi` block in `hooks/registry.json` with `"enabled": false` and a `"reason"` switches one off for Pi alone. Install and removal follow the opencode plugin's rules (`cli/internal/hooks/pi.go`): a `devexp.js` that is not devexp's is never overwritten, and the entry and its directory are removed together or not at all.
+
+`$PI_CODING_AGENT_DIR` must be an absolute path once a leading `~` is expanded, and may be neither `/` nor your home directory; a value devexp will not install into is an error (`resolvePiHome`).
+
+> **Pi users — feature subset:**
+> Everything devexp ships installs for Pi. The installer prints the items that change
+> what you do next (`warnPiFeatureSubset`, `cli/cmd/install_pi.go`); this is the whole list.
+>
+> - **No built-in delegation.** Agents can be delegated to only through a subagent
+>   extension. Without one, skills still read and follow them in the session.
+> - **`allowed-tools` is ignored** — Pi applies no per-skill tool restriction. Do not
+>   rely on it as a boundary under Pi.
+> - **The guards run only while the extension loads.** `pi --no-extensions` (`-ne`)
+>   turns them off for that session.
+> - **On-save output goes to the terminal, not to the model**, as under opencode.
+> - **Tool restrictions in an agent hold only under delegation.** A subagent extension
+>   passes `tools` as `--tools`, which replaces the child's tool set; an agent read and
+>   followed in the main session runs with whatever that session has.
+> - **Project resources need trust.** Pi loads `.pi/` skills, extensions and
+>   `mcp.json` only after you grant project trust; devexp installs per user only.
+> - **Agent memory is shared, not missing.** `~/.claude/agent-memory` is used as is,
+>   so Pi and Claude Code keep one atlas.

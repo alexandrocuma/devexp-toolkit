@@ -57,6 +57,14 @@ SKILLS_DIR="$HOME/.claude/skills"
 KIMI_ROOT="${KIMI_CODE_HOME:-}"
 [[ -n "${KIMI_ROOT//[[:space:]]/}" ]] || KIMI_ROOT="$HOME/.kimi-code"
 KIMI_MANIFEST="$KIMI_ROOT/.devexp-manifest.json"
+# Pi, likewise: one root, one manifest, removed by the devexp binary. Same rule
+# as the Go side and as Pi itself: $PI_CODING_AGENT_DIR when set and not blank
+# (a leading ~ expanded), else ~/.pi/agent.
+PI_ROOT="${PI_CODING_AGENT_DIR:-}"
+[[ -n "${PI_ROOT//[[:space:]]/}" ]] || PI_ROOT="$HOME/.pi/agent"
+[[ "$PI_ROOT" == "~" ]] && PI_ROOT="$HOME"
+[[ "$PI_ROOT" == "~/"* ]] && PI_ROOT="$HOME/${PI_ROOT#\~/}"
+PI_MANIFEST="$PI_ROOT/.devexp-manifest.json"
 
 # ── Detect what's installed ───────────────────────────────────────────────────
 HAS_CLAUDE_INSTALL=false
@@ -68,6 +76,8 @@ HAS_OPENCODE_INSTALL=false
 # and says so.
 HAS_KIMI_INSTALL=false
 [[ -f "$KIMI_MANIFEST" ]] && HAS_KIMI_INSTALL=true
+HAS_PI_INSTALL=false
+[[ -f "$PI_MANIFEST" ]] && HAS_PI_INSTALL=true
 
 for f in "$REPO_DIR/agents/"*.md; do
     [[ -f "$f" ]] || continue
@@ -85,8 +95,8 @@ echo -e "${BOLD}devexp Framework Uninstaller${RESET}"
 echo "────────────────────────────────────────"
 echo ""
 
-if ! $HAS_CLAUDE_INSTALL && ! $HAS_OPENCODE_INSTALL && ! $HAS_KIMI_INSTALL; then
-    info "Nothing to remove — no devexp agents, hook plugin or Kimi manifest found in Claude Code, opencode or Kimi Code CLI directories."
+if ! $HAS_CLAUDE_INSTALL && ! $HAS_OPENCODE_INSTALL && ! $HAS_KIMI_INSTALL && ! $HAS_PI_INSTALL; then
+    info "Nothing to remove — no devexp agents, hook plugin, or Kimi or Pi manifest found in Claude Code, opencode, Kimi Code CLI or Pi directories."
     exit 0
 fi
 
@@ -98,15 +108,17 @@ fi
 REMOVE_CLAUDE=false
 REMOVE_OPENCODE=false
 REMOVE_KIMI=false
+REMOVE_PI=false
 
 TARGET_IDS=()
 TARGET_LABELS=()
 $HAS_CLAUDE_INSTALL   && { TARGET_IDS+=(claude);   TARGET_LABELS+=("Claude Code"); }
 $HAS_OPENCODE_INSTALL && { TARGET_IDS+=(opencode); TARGET_LABELS+=("opencode"); }
 $HAS_KIMI_INSTALL     && { TARGET_IDS+=(kimi);     TARGET_LABELS+=("Kimi Code CLI ($KIMI_ROOT)"); }
+$HAS_PI_INSTALL       && { TARGET_IDS+=(pi);       TARGET_LABELS+=("Pi ($PI_ROOT)"); }
 
 # select_target <id>: flips the REMOVE_* flag for one target id.
-select_target() { case "$1" in claude) REMOVE_CLAUDE=true ;; opencode) REMOVE_OPENCODE=true ;; kimi) REMOVE_KIMI=true ;; esac; }
+select_target() { case "$1" in claude) REMOVE_CLAUDE=true ;; opencode) REMOVE_OPENCODE=true ;; kimi) REMOVE_KIMI=true ;; pi) REMOVE_PI=true ;; esac; }
 
 if [[ ${#TARGET_IDS[@]} -eq 1 ]]; then
     warn "devexp is installed for ${TARGET_LABELS[0]}."
@@ -293,6 +305,20 @@ if $REMOVE_KIMI; then
     fi
 fi
 
+# Pi, as Kimi: removed entirely by the devexp binary, from its manifest.
+PI_BIN=""
+if $REMOVE_PI; then
+    if PI_BIN="$(find_devexp_bin pi)"; then
+        info "Pi ($PI_ROOT) (preview):"
+        DEVEXP_DIR="$REPO_DIR" "$PI_BIN" uninstall --target pi --dry-run </dev/null \
+            || warn "could not preview the Pi removal"
+        echo ""
+    else
+        warn "Pi: no devexp binary with 'uninstall --target pi' found (set DEVEXP_BIN, or rebuild: rm bin/devexp && ./install.sh). The Pi install will be left in place."
+        echo ""
+    fi
+fi
+
 # ── Confirm ───────────────────────────────────────────────────────────────────
 if ! $ASSUME_YES; then
     read -r -p "Proceed with removal? [y/N] " confirm
@@ -346,6 +372,13 @@ fi
 if $REMOVE_KIMI && [[ -n "$KIMI_BIN" ]]; then
     DEVEXP_DIR="$REPO_DIR" "$KIMI_BIN" uninstall --target kimi --yes </dev/null \
         || warn "Kimi Code CLI install left in place (see above) — re-run: $KIMI_BIN uninstall --target kimi"
+    echo ""
+fi
+
+# ── Remove the Pi install ─────────────────────────────────────────────────────
+if $REMOVE_PI && [[ -n "$PI_BIN" ]]; then
+    DEVEXP_DIR="$REPO_DIR" "$PI_BIN" uninstall --target pi --yes </dev/null \
+        || warn "Pi install left in place (see above) — re-run: $PI_BIN uninstall --target pi"
     echo ""
 fi
 
