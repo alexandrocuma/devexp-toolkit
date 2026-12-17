@@ -1,6 +1,6 @@
 # Tech Spec: Pi install target
 
-**Status**: in-build
+**Status**: implemented
 **Shape**: epic
 **Owner**: Alexandro Cu
 **Approved by**: Alexandro Cu
@@ -162,14 +162,14 @@ M2 to M5 touch separate packages and can be built in parallel once M1 lands.
 | # | Decision | Rationale | Alternatives considered | Why rejected |
 |---|----------|-----------|-------------------------|--------------|
 | D1 | Add Pi as a fourth install target, built like Kimi | One pipeline, one manifest model, one uninstall; the Kimi target already solved strict front matter, tool maps, path rewrites and ownership | Document a manual copy into `~/.pi/agent` | No ownership record, no uninstall, drifts on every devexp release |
-| D2 | Write files into the Pi root rather than publish a Pi package | devexp's selection, manifest, backup and uninstall keep working; agents and MCP servers are not package resources at all | Ship devexp as a Pi package (`pi install`) | Packages carry skills, extensions, prompts and themes only, so agents and MCP would still need the installer; two install paths for one target |
+| D2 | Write files into the Pi root rather than publish a Pi package → ADR-0009 | devexp's selection, manifest, backup and uninstall keep working; agents and MCP servers are not package resources at all | Ship devexp as a Pi package (`pi install`) | Packages carry skills, extensions, prompts and themes only, so agents and MCP would still need the installer; two install paths for one target |
 | D3 | Orca is not a target | Orca reads no agents, skills or hooks; it launches Claude Code or Pi, which then load devexp | Add an `orca` target | Nothing to install into; it would be an empty target |
-| D4 | Do not ship a subagent extension; install agent files and say when delegation is unavailable | devexp skills read and follow agent files in context, so they need no extension; the owner already runs a customised `subagent` extension that a shipped copy would collide with (same tool name) | Vendor Pi's example subagent extension (MIT) | Collides with existing extensions and puts a second subagent tool in the session; turns devexp into the owner of model routing, which is a non-goal |
-| D5 | Hooks reuse the opencode JS modules through a Pi adapter | The modules are already ESM on Node builtins with tests; Pi runs JS extensions on Node; Pi's tool names (`bash`, `write`, `edit`, `read`) match opencode's; one set of guard logic to keep correct | Shell adapter over the Claude Code hooks (Kimi's approach); a fresh TypeScript port | A shell spawn per tool call adds latency inside the agent loop and a second failure mode; a port doubles the guard logic that must stay in step |
+| D4 | Do not ship a subagent extension; install agent files and say when delegation is unavailable → ADR-0010 | devexp skills read and follow agent files in context, so they need no extension; the owner already runs a customised `subagent` extension that a shipped copy would collide with (same tool name) | Vendor Pi's example subagent extension (MIT) | Collides with existing extensions and puts a second subagent tool in the session; turns devexp into the owner of model routing, which is a non-goal |
+| D5 | Hooks reuse the opencode JS modules through a Pi adapter → ADR-0011 | The modules are already ESM on Node builtins with tests; Pi runs JS extensions on Node; Pi's tool names (`bash`, `write`, `edit`, `read`) match opencode's; one set of guard logic to keep correct | Shell adapter over the Claude Code hooks (Kimi's approach); a fresh TypeScript port | A shell spawn per tool call adds latency inside the agent loop and a second failure mode; a port doubles the guard logic that must stay in step |
 | D6 | Version floor 0.99.0 | First release with built-in MCP; earlier Pi would install servers that never load | No floor; floor at the tested 1.10.0 | No floor gives silent failure; 1.10.0 excludes working versions with no known reason |
 | D7 | Skills go to `<root>/skills/`, not `~/.agents/skills/` | The Pi root is Pi's own; `~/.agents/skills` is shared with other Agent Skills clients, so ownership and uninstall would reach CLIs devexp did not target | `~/.agents/skills/` | Installs into CLIs the user did not select |
 | D8 | Root from `$PI_CODING_AGENT_DIR`, else `~/.pi/agent` | It is Pi's own override, so devexp writes where that Pi reads | Hard-code `~/.pi/agent`; a devexp-only variable | Writes where a relocated Pi never looks; a second variable the user must keep in sync |
-| D9 | Write `model:` only when `--model` is given | Model choice belongs to the user's Pi setup (the owner's agents must run on a different model from the orchestrator); `--model` is the existing way to override | Always write the config default; drop model entirely (Kimi) | Overrides the user's routing; Pi's subagent convention does honour `model`, so dropping it loses a working feature |
+| D9 | Write `model:` only when `--model` is given → ADR-0012 | Model choice belongs to the user's Pi setup (the owner's agents must run on a different model from the orchestrator); `--model` is the existing way to override | Always write the config default; drop model entirely (Kimi) | Overrides the user's routing; Pi's subagent convention does honour `model`, so dropping it loses a working feature |
 
 ## S-10 Open Questions
 

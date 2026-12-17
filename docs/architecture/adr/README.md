@@ -14,6 +14,10 @@ Decisions that shaped how the devexp framework is built. Read before implementin
 | [0006](0006-build-the-visual-deck-on-the-parallel-epic-deck-rewrite.md) | Build the visual deck on the parallel epic-deck rewrite | Accepted | `/refine` plan deck, `grooming-agent` plans |
 | [0007](0007-make-plan-deck-diagrams-accessible-by-contract.md) | Make plan-deck diagrams accessible by contract | Accepted | `/refine` plan deck, `grooming-agent` plans |
 | [0008](0008-write-plan-deck-diagram-labels-in-the-plan.md) | Write plan-deck diagram labels in the plan | Accepted | `/refine` plan deck, `grooming-agent` plans |
+| [0009](0009-install-pi-as-files-in-its-root-not-as-a-pi-package.md) | Install Pi as files in its root, not as a Pi package | Accepted | Pi install target |
+| [0010](0010-ship-no-subagent-extension-for-pi.md) | Ship no subagent extension for Pi | Accepted | Pi install target, agents |
+| [0011](0011-run-the-opencode-hook-modules-in-pi-through-one-adapter.md) | Run the opencode hook modules in Pi through one adapter | Accepted | Pi install target, hooks |
+| [0012](0012-write-an-agents-model-for-pi-only-when-model-is-given.md) | Write an agent's model for Pi only when --model is given | Accepted | Pi install target, agents |
 
 ## Status Values
 
