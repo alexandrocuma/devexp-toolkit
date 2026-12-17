@@ -76,8 +76,8 @@ devexp-toolkit is a collection of Claude Code and opencode **assets**: agents, s
       → cli/internal/config/dotenv.go LoadDotenv(<repo>/mcps/.env)
       → cli/cmd/registry.go buildEnv(): OS env + DEVEXP_DIR + dotenv (dotenv wins)
       → any of --dry-run/--reinstall-mcps/--*-only set?
-          yes → cli/cmd/targets.go detectTargets() (PATH lookup of claude/opencode/kimi; kimi is
-                also version-probed) → announceTargets → resolveTargets(--target | checklist when
+          yes → cli/cmd/targets.go detectTargets() (PATH lookup of claude/opencode/kimi/pi; kimi
+                and pi are also version-probed) → announceTargets → resolveTargets(--target | checklist when
                 >1 and a TTY | every detected CLI)
           no  → cli/cmd/wizard.go runWizard() (action → scope → detect/announce/resolveTargets
                 → agent/MCP/hook multi-selects; "Remove" → runRemove → bash uninstall.sh)
@@ -158,6 +158,18 @@ Unlike the Claude Code target, there's **no backup step**.
 
 Every path this target prints is quoted: the root comes from `$KIMI_CODE_HOME`. Nothing is exec'd — Kimi has no `mcp add` command — and the MCP step has no backup, because it merges into `mcp.json` rather than replacing it; the agent and skill steps back up what is already there, as the Claude Code install does.
 
+### Install: Pi
+
+`runInstall` → `cli/cmd/install_pi.go` `doInstallPi(opts)`, with paths from `piTargetPaths($PI_CODING_AGENT_DIR, $HOME, now)` — Pi's own root variable, a leading `~` expanded as Pi does (`resolvePiHome`). The order and failure rules are Kimi's: MCP servers, agents, skills, hooks; a refused `mcp.json` costs only the MCP step; a step that fails part-way records what it wrote and prunes nothing; the manifest is saved in a `defer`.
+
+1. `installMCPsPi` → `cli/internal/mcp/pi.go` `InstallPi`, which runs the same merge as Kimi (`installServers` in `kimi.go`, parameterised by a `dialect`) with Pi's entry shape (`type` always written), Pi's checks (`validatePiEntry`, mirroring `@earendil-works/pi-mcp`'s validator: no `sse`, http(s) URLs only) and one Pi-only rule: values in `env` and `headers` are written escaped (`piLiteral`: `$`→`$$`, a leading `!`→`$!`), because Pi expands `$NAME` and runs a value starting with `!`. A name Pi refuses is skipped before the merge. A `"-builtin:mcp"` in `settings.json` adds a warning (`piMCPDisabled`).
+2. `agents.InstallPi` (`cli/internal/agents/pi.go`) rebuilds front matter through a YAML node tree for the convention Pi subagent extensions read — `name`, `description`, `tools` mapped by `piToolMap` (`Skill`→`read`, `Glob`→`find`; the rest dropped and named), `model` only when `--model` is set — and repoints `~/.claude/agents/` references (`piAgentsRef`: the tilde form on the default root).
+3. `skills.InstallPi` (`cli/internal/skills/pi.go`) copies each skill directory after `CheckPiSkill` holds it to the Agent Skills rules Pi applies, and repoints agent references in `SKILL.md`.
+4. `hooks.InstallPi` (`cli/internal/hooks/pi.go`) is the opencode plugin install (`installPlugin` in `opencode.go`, parameterised by a `pluginKind`) with Pi's entry (`hooks/pi/devexp-extension.js`), `SelectPi` (opencode's selection unless a `pi` block overrides it) and the Pi root's parent as the removal guard's base. Pi loads `extensions/devexp.js` and never `extensions/devexp/`, which has no index file.
+5. `warnPiFeatureSubset` names what Pi honours less of, including whether any extension in the root registers a `subagent` tool (`hasSubagentExtension`).
+
+`doUninstallPi` (`cli/cmd/uninstall_pi.go`) removes what `$PI/.devexp-manifest.json` records, by the same functions: `hooks.UninstallPi`, `removeStale` with nothing installed, and `mcp.InstallPi` with no registry.
+
 ### A tool call at runtime (after install)
 
 ```
@@ -200,6 +212,7 @@ Hook commands point into the install root, so editing a registered script in the
 | `claude` CLI | Detecting the install target; registering and removing MCPs (`claude mcp list/add/remove`) | `cli/cmd/targets.go` (`commandExists`), `cli/internal/mcp/claude.go` |
 | `opencode` CLI | Detecting the install target only (on PATH). Its config file is edited directly | `cli/cmd/targets.go`, `cli/internal/mcp/opencode.go` |
 | `kimi` CLI | Detecting the install target, and one bounded `kimi --version` probe to tell Kimi Code CLI from the unsupported legacy kimi-cli. Nothing is run to install: MCP servers are merged into `$KIMI_CODE_HOME/mcp.json` directly, because Kimi has no `mcp add` command; agents, skills and the hook scripts are written as files, and the hooks are registered as a marked `[[hooks]]` block in `config.toml` | `cli/cmd/kimi_detect.go`, `cli/cmd/paths.go` (`kimiTargetPaths`), `cli/cmd/install_kimi.go`, `cli/internal/mcp/kimi.go`, `cli/internal/hooks/kimi_install.go` |
+| `pi` CLI | Detecting the install target, and one bounded `pi --version` probe for the 0.99.0 floor (built-in MCP). Nothing is run to install: `mcp.json`, agents, skills and the extension are written as files under `$PI_CODING_AGENT_DIR` | `cli/cmd/pi_detect.go`, `cli/cmd/paths.go` (`piTargetPaths`), `cli/cmd/install_pi.go`, `cli/internal/mcp/pi.go`, `cli/internal/hooks/pi.go` |
 | `~/.claude/settings.json` | Hook registration (only the `hooks` value is rewritten; other bytes and users' hook fields are kept) | `cli/internal/hooks/installer.go`, `cli/internal/hooks/settings.go` |
 | User cache dir (`os.UserCacheDir()/devexp/assets`, `…/assets-dev` for dev builds) | Assets extracted from the embedded FS when no clone is found | `cli/internal/repo/repo.go` |
 | cobra, viper, promptui | Commands; reading `devexp.config.json`; the interactive wizard (needs a TTY — `chooseInstallMode` skips it without one) | `cli/cmd/root.go`, `cli/internal/config/config.go`, `cli/internal/ui/prompts.go` |

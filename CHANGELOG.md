@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Pi is a fourth install target** (spec `docs/specs/pi-target.md`). `./install.sh` detects `pi` (Pi `0.99.0` or newer, the first with built-in MCP) and installs for it in the wizard or with `--target pi` (alias `pi-coding-agent`), into `$PI_CODING_AGENT_DIR` or `~/.pi/agent`, with a leading `~` expanded as Pi does. Everything installs, and `./uninstall.sh` removes it again through the new `devexp uninstall --target pi`, from the root's own manifest:
+  - **Skills** go to `skills/<name>/`, each checked first against the Agent Skills rules Pi applies (`CheckPiSkill`); one that fails is named and not installed. `TestSkills_LoadCleanlyInPi` holds every shipped skill to them. Run one as `/skill:<name>`.
+  - **Agents** go to `agents/<name>.md` in the convention Pi subagent extensions read: `name`, `description`, `tools` mapped to Pi's built-ins (`Skill`→`read`, `Glob`→`find`; `Agent`, the web tools and the todo tools dropped and named), and `model` only when `--model` is given. Pi has no built-in delegation; devexp ships no subagent extension and says when it finds none.
+  - **MCP servers** are merged into `mcp.json` by Kimi's rules — the merge is now one implementation with a Kimi and a Pi dialect. Pi expands `$NAME` in `env` and `headers` and *runs* a value starting with `!`, so devexp writes resolved values escaped (`$$`, `$!`); `sse` entries, which Pi rejects, are skipped with the reason. A `"-builtin:mcp"` in Pi's `settings.json` is warned about.
+  - **Hooks** run as a Pi extension: `extensions/devexp.js` (`hooks/pi/devexp-extension.js`) runs the opencode modules unchanged, adapting `tool_call` to `tool.execute.before` (a throw blocks the call) and a successful `write`/`edit` `tool_result` to `file.edited`, with Pi's paths and edit forms resolved first. It fails closed as the opencode entry does. The opencode plugin installer is now parameterised by a plugin kind, so Pi's install, ownership and removal rules are opencode's. A hook follows opencode's selection unless a `pi` block in `hooks/registry.json` turns it off with a reason. New CI step `pi hook tests`.
+  - Verified end to end against Pi 1.10.0 with a scripted model: the skills are listed, `pi mcp list` connects the installed server, each security guard blocks in a real session, a missing `hooks.json` blocks every call, and a devexp agent is delegated to through Pi's example subagent extension with its mapped tools and `--model`.
+- Orca is deliberately not a target: it launches Claude Code or Pi, which load devexp themselves.
+
 ## [0.13.0] - 2026-11-25
 
 ### Changed

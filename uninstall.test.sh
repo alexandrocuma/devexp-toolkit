@@ -1805,5 +1805,114 @@ else
     echo "SKIP Kimi round trip with the real binary (needs go and ./scripts/stage-assets.sh)"
 fi
 
+# ── Pi ───────────────────────────────────────────────────────────────────────
+# As for Kimi, uninstall.sh only detects a Pi install by its manifest and
+# delegates the whole removal to `devexp uninstall --target pi`.
+
+# make_pi_stub <path> <tag>: a devexp whose help lists every target.
+make_pi_stub() {
+    mkdir -p "$(dirname "$1")"
+    cat > "$1" <<STUB
+#!/bin/bash
+if [ "\$*" = "uninstall --help" ]; then
+    echo "      --target string   CLI to remove devexp from (supported: kimi, opencode, pi)"
+    exit 0
+fi
+echo "$2 \$* DEVEXP_DIR=\$DEVEXP_DIR" >> "\$CALLS"
+exit 0
+STUB
+    chmod +x "$1"
+}
+
+pi_install() {
+    mkdir -p "$1"
+    printf '{"agents":["dev-agent.md"],"skills":[],"plugins":[],"mcps":{}}' > "$1/.devexp-manifest.json"
+}
+
+new_env
+pi_install "$E/h/.pi/agent"
+make_pi_stub "$E/stubs/p" P
+run_uninstall DEVEXP_BIN="$E/stubs/p"
+check "pi: exits 0" rc_is 0
+check "pi: is detected by its manifest" out_has "Pi ($E/h/.pi/agent)"
+check "pi: previews then removes, both with DEVEXP_DIR" calls_are \
+    "$(printf 'P uninstall --target pi --dry-run DEVEXP_DIR=%s\nP uninstall --target pi --yes DEVEXP_DIR=%s' "$E/r" "$E/r")"
+
+# $PI_CODING_AGENT_DIR is honoured, with Pi's own ~ expansion.
+new_env
+pi_install "$E/h/elsewhere/pi"
+make_pi_stub "$E/stubs/p" P
+run_uninstall DEVEXP_BIN="$E/stubs/p" PI_CODING_AGENT_DIR="~/elsewhere/pi"
+check "pi: a ~ in \$PI_CODING_AGENT_DIR is expanded" out_has "Pi ($E/h/elsewhere/pi)"
+
+# A root with no manifest is not an install.
+new_env
+mkdir -p "$E/h/.pi/agent/agents"
+printf '# mine\n' > "$E/h/.pi/agent/agents/worker.md"
+make_pi_stub "$E/stubs/p" P
+run_uninstall DEVEXP_BIN="$E/stubs/p"
+check "pi: a root without a manifest is not an install" out_has "Nothing to remove"
+check "pi: and the binary is never called" calls_are ""
+
+# A binary that predates the Pi target is not used for it.
+new_env
+pi_install "$E/h/.pi/agent"
+make_kimi_stub "$E/stubs/k" K
+run_uninstall DEVEXP_BIN="$E/stubs/k"
+check "pi: an older binary leaves the install in place" out_has "The Pi install will be left in place"
+check "pi: and is never asked to remove it" calls_are ""
+
+# ── Pi round trip with the real binary ───────────────────────────────────────
+if command -v go >/dev/null 2>&1 && [ -f "$ROOT/cli/internal/assets/hooks/registry.json" ]; then
+    new_env
+    PR="$E/h/.pi/agent"
+    cp -R "$ROOT/agents" "$ROOT/skills" "$ROOT/hooks" "$ROOT/mcps" "$E/r/" 2>/dev/null
+    cp "$ROOT/.devexp-toolkit" "$E/r/.devexp-toolkit" 2>/dev/null || : > "$E/r/.devexp-toolkit"
+    # A stub `pi` answering the version probe; the real one is never run.
+    printf '#!/bin/sh\necho 1.10.0\n' > "$E/bin/pi"
+    chmod +x "$E/bin/pi"
+    if (cd "$ROOT/cli" && go build -o "$E/devexp" .) > "$E/out" 2>&1; then
+        pi_run() { env -i HOME="$E/h" PATH="$E/bin:/usr/bin:/bin" DEVEXP_DIR="$E/r" "$E/devexp" install --target pi "$@" > "$E/out" 2>&1; }
+        pi_un()  { env -i HOME="$E/h" PATH="$E/bin:/usr/bin:/bin" DEVEXP_DIR="$E/r" "$E/devexp" uninstall --target pi "$@" > "$E/out" 2>&1; }
+
+        pi_run --dry-run
+        check "pi binary: --dry-run creates no Pi root" test ! -d "$PR"
+
+        mkdir -p "$PR/agents" "$PR/extensions/subagent"
+        printf -- '---\nname: worker\ndescription: mine\n---\nbody\n' > "$PR/agents/worker.md"
+        printf '// theirs\n' > "$PR/extensions/subagent/index.ts"
+        printf '{"mcpServers": {"theirs": {"command": "their-server"}}}\n' > "$PR/mcp.json"
+
+        pi_run
+        check "pi binary: a full install exits 0" test $? = 0
+        check "pi binary: agents land in the root" test -f "$PR/agents/dev-agent.md"
+        check "pi binary: skills land in the root" test -f "$PR/skills/devxp/SKILL.md"
+        check "pi binary: the extension entry is installed" test -f "$PR/extensions/devexp.js"
+        check "pi binary: with its selection" test -f "$PR/extensions/devexp/hooks.json"
+        check "pi binary: test files never ship" test -z "$(ls "$PR/extensions/devexp" | grep '\.test\.js$' || true)"
+        check "pi binary: the user's mcp entry survives" grep -q their-server "$PR/mcp.json"
+        check "pi binary: the install says what Pi honours less of" grep -q "Pi supports less of what devexp's assets ask for" "$E/out"
+
+        pi_un --dry-run
+        check "pi binary: uninstall --dry-run keeps the extension" test -f "$PR/extensions/devexp.js"
+
+        pi_un --yes
+        check "pi binary: uninstall exits 0" test $? = 0
+        check "pi binary: the extension is gone" test ! -e "$PR/extensions/devexp.js" -a ! -e "$PR/extensions/devexp"
+        check "pi binary: devexp's agents are gone" test ! -f "$PR/agents/dev-agent.md"
+        check "pi binary: the user's agent is kept" test -f "$PR/agents/worker.md"
+        check "pi binary: the user's extension is kept" test -f "$PR/extensions/subagent/index.ts"
+        check "pi binary: the user's mcp entry is kept" grep -q their-server "$PR/mcp.json"
+        check "pi binary: the manifest is gone" test ! -f "$PR/.devexp-manifest.json"
+
+        pi_un --yes
+        check "pi binary: a second uninstall says there is nothing recorded" grep -q "No devexp install recorded" "$E/out"
+    else
+        ko "pi round trip: build failed" "$(cat "$E/out")"
+    fi
+else
+    echo "SKIP Pi round trip with the real binary (needs go and ./scripts/stage-assets.sh)"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

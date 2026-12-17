@@ -122,7 +122,7 @@ func TestPruneOpencodeDir_BehindSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	pluginsDir := filepath.Join(home, ".config", "opencode", "plugins")
-	pruneOpencodeDir(pluginsDir, false)
+	pruneOpencodeDir(&opencodeKind, pluginsDir, false)
 	if _, err := os.Lstat(filepath.Join(root, "dotfiles", "opencode", "plugins", "devexp")); err != nil {
 		t.Errorf("devexp/ removed through a symlinked parent: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestCheckPluginRoots_UnresolvablePlugins(t *testing.T) {
 	orig := behindSymlink
 	behindSymlink = func(string, string) (string, bool, error) { return "", false, errors.New("boom") }
 	t.Cleanup(func() { behindSymlink = orig })
-	if linked, err := checkPluginRoots(pluginsDir); err != nil || !linked {
-		t.Errorf("checkPluginRoots() = (%v, %v), want linked and no error", linked, err)
+	if linked, err := checkPluginRoots(&opencodeKind, pluginsDir); err != nil || !linked {
+		t.Errorf("checkPluginRoots(&opencodeKind, ) = (%v, %v), want linked and no error", linked, err)
 	}
 }

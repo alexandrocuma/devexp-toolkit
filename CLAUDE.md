@@ -6,7 +6,7 @@ A curated collection of Claude Code agents, skills, hooks, and MCP servers that 
 
 **Components**: `agents/` (34 agents) · `skills/` (8 user commands) · `hooks/` (11 hooks — 7 enabled by default, 4 opt-in: 3 `graphify-*` and `comment-refs-on-save`) · `mcps/` (MCP registry) · `cli/` (Go installer CLI `devexp`)
 
-**Stack:** Markdown assets · bash + python3 (Claude Code hooks) · ESM JS on Node builtins (opencode hooks) · Go 1.25 CLI (cobra, viper, promptui) · **Entry point:** `install.sh` → `cli/main.go`
+**Stack:** Markdown assets · bash + python3 (Claude Code hooks) · ESM JS on Node builtins (opencode hooks, and Pi through one adapter) · Go 1.25 CLI (cobra, viper, promptui) · **Entry point:** `install.sh` → `cli/main.go`
 
 > New to a repo? Run `/devxp` first — it orients on the codebase, ensures `CLAUDE.md` and `docs/` exist or are current, and routes you to the right skill next.
 
@@ -30,6 +30,7 @@ New to this repo? Read in order: [architecture overview](docs/architecture/overv
 | Lint — comment refs, any language (as CI) | `./scripts/check-comment-refs.sh` |
 | Test — Claude Code hooks (as CI) | `for f in hooks/claude-code/*.test.sh; do bash "$f" \|\| exit 1; done` |
 | Test — Kimi hooks (as CI) | `for f in hooks/kimi/*.test.sh; do bash "$f" \|\| exit 1; done` |
+| Test — Pi hook entry (as CI) | `for f in hooks/pi/*.test.js; do node "$f" \|\| exit 1; done` |
 | Rebuild local CLI after Go changes | `rm bin/devexp && ./install.sh --dry-run` |
 
 Sources: `install.sh`, `cli/cmd/install.go`, `.github/workflows/ci.yml`. Full list, opencode and installer-script suites, env vars: [setup](docs/development/setup.md#commands)
@@ -46,7 +47,7 @@ Sources: `install.sh`, `cli/cmd/install.go`, `.github/workflows/ci.yml`. Full li
 - **Never** cite an issue number, PR link or URL in a code comment — write the reason inline; history goes in the commit body — see [conventions](docs/development/conventions.md#comments)
 - **Never** put knowledge in `CLAUDE.md` — directives and pointers only; content goes in `docs/` — see [docs-architecture](docs/guides/docs-architecture.md)
 - **Always** reach `main` through a pull request with green CI — `main` is protected; a direct push is rejected — see [workflows](docs/guides/workflows.md#branch-protection-main)
-- **Before marking work done:** all five CI suites pass — see [testing](docs/development/testing.md#before-every-commit)
+- **Before marking work done:** all six CI suites pass — see [testing](docs/development/testing.md#before-every-commit)
 
 ---
 
@@ -67,7 +68,7 @@ Sources: `install.sh`, `cli/cmd/install.go`, `.github/workflows/ci.yml`. Full li
 |-----------|---------------|
 | `agents/<name>.md` | One file per agent — frontmatter + system prompt (`agents/opencode/` for opencode-only) |
 | `skills/<name>/SKILL.md` | One subdirectory per skill |
-| `hooks/` | `registry.json` (source of truth) · `claude-code/<name>.sh` · `opencode/<name>.js` · `kimi/adapter.sh` |
+| `hooks/` | `registry.json` (source of truth) · `claude-code/<name>.sh` · `opencode/<name>.js` · `kimi/adapter.sh` · `pi/devexp-extension.js` (runs the opencode modules) |
 | `mcps/registry.json` | Source of truth for all MCP servers |
 | `templates/` | Starting points for new agents and skills |
 | `cli/cmd/` · `cli/internal/` | Go CLI: commands + install orchestration · one package per asset kind or concern |

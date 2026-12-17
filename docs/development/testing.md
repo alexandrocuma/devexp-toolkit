@@ -6,7 +6,7 @@ Where tests live, how they're written and run, and what must pass before a commi
 
 ## Test Types
 
-CI (`.github/workflows/ci.yml`) runs in four jobs: `test` (Go), `hooks` (the four script suites — claude-code, kimi, opencode, installer script), `lint` (golangci-lint over `cli/`, plus `scripts/check-comment-refs.sh` over every language) and `govulncheck` (the [vulnerability scan](#vulnerability-scan), not a test suite). It runs on every pull request, on every push to `main`, weekly on a schedule (`on.schedule`, Mondays 06:27 UTC), and on every `v*` tag — `release.yml` calls it through `on.workflow_call` and goreleaser `needs:` that call, so the jobs below are also the release gate. All five suites below were green at this commit.
+CI (`.github/workflows/ci.yml`) runs in four jobs: `test` (Go), `hooks` (the five script suites — claude-code, kimi, opencode, pi, installer script), `lint` (golangci-lint over `cli/`, plus `scripts/check-comment-refs.sh` over every language) and `govulncheck` (the [vulnerability scan](#vulnerability-scan), not a test suite). It runs on every pull request, on every push to `main`, weekly on a schedule (`on.schedule`, Mondays 06:27 UTC), and on every `v*` tag — `release.yml` calls it through `on.workflow_call` and goreleaser `needs:` that call, so the jobs below are also the release gate. All six suites below were green at this commit.
 
 | Type | Framework | Location | Run |
 |------|-----------|----------|-----|
@@ -14,6 +14,7 @@ CI (`.github/workflows/ci.yml`) runs in four jobs: `test` (Go), `hooks` (the fou
 | Hook behaviour — Claude Code | plain bash script, `pass`/`fail` counters | `hooks/claude-code/<hook>.test.sh` | `for f in hooks/claude-code/*.test.sh; do bash "$f" \|\| exit 1; done` — `ci.yml`, job `hooks`, step `claude-code hook tests` |
 | Hook behaviour — Kimi Code CLI | plain bash script, `pass`/`fail` counters | `hooks/kimi/*.test.sh` (`adapter.test.sh`, `runner.test.sh`) | `for f in hooks/kimi/*.test.sh; do bash "$f" \|\| exit 1; done` — `ci.yml`, job `hooks`, step `kimi hook tests` |
 | Hook behaviour — opencode | plain `node` ESM script, no framework (Node 22 in CI) | `hooks/opencode/<hook>.test.js` | `for f in hooks/opencode/*.test.js; do node "$f" \|\| exit 1; done` — `ci.yml`, job `hooks`, step `opencode hook tests` |
+| Hook behaviour — Pi | plain `node` ESM script, no framework (Node 22 in CI) | `hooks/pi/devexp-extension.test.js` — the Pi entry, driving the real guard modules through a stub of Pi's extension API | `for f in hooks/pi/*.test.js; do node "$f" \|\| exit 1; done` — `ci.yml`, job `hooks`, step `pi hook tests` |
 | Installer script | plain bash script | repo root `*.test.sh` (`uninstall.test.sh`, `install.test.sh`, `remote-install.test.sh`) | `for f in ./*.test.sh; do bash "$f" \|\| exit 1; done` — `ci.yml`, job `hooks`, step `installer script tests` |
 | Integration | N/A — no separate suite. Go tests already do real file I/O inside `t.TempDir()`, and each hook `.test.sh` executes the real hook script against a real tool-call JSON envelope | — |
 | E2E | N/A — no automated end-to-end install test. `runInstall`, `doInstallClaude`, `doInstallOpencode` and `runWizard` have 0% coverage. Manual check: `./install.sh --dry-run` | — |
@@ -29,6 +30,7 @@ cd cli && go test ./internal/manifest -run 'TestStale/empty_new'   # one Go subt
 bash hooks/claude-code/secret-guard.test.sh                        # one hook suite — the "Run:" line in its header
 bash hooks/kimi/adapter.test.sh                                    # the Kimi adapter
 node hooks/opencode/secret-guard.test.js
+node hooks/pi/devexp-extension.test.js                             # the Pi extension entry
 ```
 
 ## Writing a Test
@@ -186,11 +188,12 @@ Mirror CI — it runs all of these on the PR:
 - [ ] `for f in hooks/claude-code/*.test.sh; do bash "$f" || exit 1; done`
 - [ ] `for f in hooks/kimi/*.test.sh; do bash "$f" || exit 1; done`
 - [ ] `for f in hooks/opencode/*.test.js; do node "$f" || exit 1; done`
+- [ ] `for f in hooks/pi/*.test.js; do node "$f" || exit 1; done`
 - [ ] `for f in ./*.test.sh; do bash "$f" || exit 1; done`
 - [ ] Touched `cli/go.mod`/`go.sum`, the Go toolchain or `.goreleaser.yaml` platforms? `./scripts/govulncheck.sh` — CI fails on a called finding (see [vulnerability scan](#vulnerability-scan)).
 - [ ] Lint: `(cd cli && golangci-lint run --config ../.golangci.yml)` — `errcheck`, `nolintlint`, `revive`'s `exported` rule and `gofmt` — and `./scripts/check-comment-refs.sh`, which holds the comment standard in every language rather than only in Go. Both run in the `lint` job in `ci.yml` and block.
 - [ ] Type check: N/A — covered by `go test`/`go vet` for Go; none configured for shell/JS.
-- [ ] Changed an agent, skill or hook? `./install.sh` and exercise it in Claude Code, opencode or Kimi Code (see [`setup.md`](setup.md#commands)). The *coupling* around it — registry entry, catalog row, counts in prose — is asserted by `cli/internal/repocheck/`, so a missed mapping fails `go test` rather than waiting to be noticed; what the asset actually does when it runs still needs a human.
+- [ ] Changed an agent, skill or hook? `./install.sh` and exercise it in Claude Code, opencode, Kimi Code or Pi (see [`setup.md`](setup.md#commands)). The *coupling* around it — registry entry, catalog row, counts in prose — is asserted by `cli/internal/repocheck/`, so a missed mapping fails `go test` rather than waiting to be noticed; what the asset actually does when it runs still needs a human.
 
 ## Coverage & Gaps
 

@@ -68,6 +68,42 @@ const legacyPackageJSON = `{ "type": "module" }`
 // writing so a bad registry entry fails the install instead of the guard.
 var moduleFile = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.js$`)
 
+// pluginKind is what differs between the CLIs that load devexp's JS hook
+// modules as one entry file plus a devexp/ directory next to it: opencode
+// (<plugins>/devexp.js) and Pi (<extensions>/devexp.js). Everything else — the
+// layout, the selection file, the ownership rules, the symlink refusals and
+// the all-or-nothing removal — is one set of rules for both, so a fix to one
+// is a fix to the other.
+type pluginKind struct {
+	label     string // what the installed thing is called: "opencode plugin"
+	cli       string // the CLI, as named in messages
+	noun      string // the thing alone: "plugin", "extension"
+	entrySrc  string // the entry's source, relative to the repo root
+	entryNoun string // what a recognised entry file is: "devexp plugin entry"
+	// home is the directory removeguard resolves symlinks from for dir.
+	home func(dir string) string
+	// selectHooks picks the hooks to install, in registry order.
+	selectHooks func(Registry, []string) []Hook
+	// skipReason says why a hook with a module is not installed.
+	skipReason func(Hook) string
+}
+
+var opencodeKind = pluginKind{
+	label:       "opencode plugin",
+	cli:         "opencode",
+	noun:        "plugin",
+	entrySrc:    path.Join(opencodeSrcDir, opencodeEntrySrc),
+	entryNoun:   "devexp plugin entry",
+	home:        pluginsHome,
+	selectHooks: SelectOpencode,
+	skipReason:  func(Hook) string { return "disabled" },
+}
+
+// entryHeader is the source file name the entry's devexp header carries.
+func (k *pluginKind) entryHeader() string {
+	return path.Base(k.entrySrc)
+}
+
 // SelectOpencode returns, in registry order, the hooks to install for
 // opencode: those with an opencode module, enabled for opencode (the block's
 // own enabled override, else the top-level flag) and not named in disabled.
@@ -153,12 +189,12 @@ type pluginFile struct {
 // entry first. utils.js and package.json always ship with a non-empty
 // selection: every module may import ./utils.js (the only relative import the
 // entry's tests allow), and the modules need the ESM marker.
-func opencodePluginFiles(selected []Hook) []pluginFile {
+func opencodePluginFiles(k *pluginKind, selected []Hook) []pluginFile {
 	if len(selected) == 0 {
 		return nil
 	}
 	files := []pluginFile{
-		{Dest: opencodeEntry, Src: path.Join(opencodeSrcDir, opencodeEntrySrc)},
+		{Dest: opencodeEntry, Src: k.entrySrc},
 		{Dest: path.Join(opencodeDir, "utils.js"), Src: path.Join(opencodeSrcDir, "utils.js")},
 		{Dest: path.Join(opencodeDir, "package.json"), Src: path.Join(opencodeSrcDir, "package.json")},
 	}
@@ -198,8 +234,8 @@ func isLegacyDevexpFile(name string, content []byte) bool {
 
 // isDevexpEntry reports whether content is a devexp plugin entry. The entry is
 // installed as devexp.js but keeps its source header (devexp-plugin.js).
-func isDevexpEntry(content []byte) bool {
-	return hasDevexpHeader(opencodeEntrySrc, content)
+func isDevexpEntry(k *pluginKind, content []byte) bool {
+	return hasDevexpHeader(k.entryHeader(), content)
 }
 
 // InstallOpencode brings pluginsDir in line with the hooks selected from
@@ -223,7 +259,12 @@ func isDevexpEntry(content []byte) bool {
 // devexp.js has to stay, devexp/ stays with it, because an entry without its
 // hooks.json blocks every opencode tool call.
 func InstallOpencode(registry Registry, repoDir, pluginsDir string, disabled, recorded []string, dryRun bool) ([]string, error) {
-	selected := SelectOpencode(registry, disabled)
+	return installPlugin(&opencodeKind, registry, repoDir, pluginsDir, disabled, recorded, dryRun)
+}
+
+// installPlugin is InstallOpencode for any plugin kind.
+func installPlugin(k *pluginKind, registry Registry, repoDir, pluginsDir string, disabled, recorded []string, dryRun bool) ([]string, error) {
+	selected := k.selectHooks(registry, disabled)
 	chosen := make(map[string]bool, len(selected))
 	var names []string
 	for _, h := range selected {
@@ -232,7 +273,7 @@ func InstallOpencode(registry Registry, repoDir, pluginsDir string, disabled, re
 	}
 	for _, h := range registry {
 		if spec, ok := h.Target(TargetOpencode); ok && spec.Module != "" && !chosen[h.Name] {
-			ui.Skipped(h.Name, "disabled")
+			ui.Skipped(h.Name, k.skipReason(h))
 		}
 	}
 
@@ -243,13 +284,13 @@ func InstallOpencode(registry Registry, repoDir, pluginsDir string, disabled, re
 		if err != nil {
 			return nil, err
 		}
-		files = opencodePluginFiles(selected)
+		files = opencodePluginFiles(k, selected)
 		contents = make([][]byte, len(files))
 		for i, f := range files {
 			if f.Src == "" {
 				contents[i] = selection
 			} else if contents[i], err = os.ReadFile(filepath.Join(repoDir, filepath.FromSlash(f.Src))); err != nil {
-				return nil, fmt.Errorf("opencode plugin source: %w", err)
+				return nil, fmt.Errorf("%s source: %w", k.label, err)
 			}
 		}
 	}
@@ -257,17 +298,17 @@ func InstallOpencode(registry Registry, repoDir, pluginsDir string, disabled, re
 	for i, f := range files {
 		dests[i] = f.Dest
 	}
-	stale := stalePlugins(pluginsDir, registry, recorded, dests)
+	stale := stalePlugins(k, pluginsDir, registry, recorded, dests)
 
 	if len(files) == 0 && len(stale) == 0 {
-		ui.Skipped("opencode plugin", "every hook is disabled — nothing to install")
+		ui.Skipped(k.label, "every hook is disabled — nothing to install")
 		return nil, nil
 	}
-	if _, err := checkPluginRoots(pluginsDir); err != nil {
+	if _, err := checkPluginRoots(k, pluginsDir); err != nil {
 		return nil, err
 	}
 	for _, f := range files {
-		if err := checkPluginDest(pluginsDir, f.Dest, recorded); err != nil {
+		if err := checkPluginDest(k, pluginsDir, f.Dest, recorded); err != nil {
 			return nil, err
 		}
 	}
@@ -276,9 +317,9 @@ func InstallOpencode(registry Registry, repoDir, pluginsDir string, disabled, re
 		// Only removals are left. Uninstall removes the plugin through the same
 		// helper, so the two cannot drift apart.
 		if entryKeepReason(pluginsDir, stale) == "" {
-			ui.Skipped("opencode plugin", "every hook is disabled — nothing to install")
+			ui.Skipped(k.label, "every hook is disabled — nothing to install")
 		}
-		if kept := removeWholeOpencodePlugin(pluginsDir, stale, "no longer installed", dryRun); len(kept) > 0 {
+		if kept := removeWholeOpencodePlugin(k, pluginsDir, stale, "no longer installed", dryRun); len(kept) > 0 {
 			return kept, nil
 		}
 		return nil, nil
@@ -302,8 +343,8 @@ func InstallOpencode(registry Registry, repoDir, pluginsDir string, disabled, re
 		}
 	}
 
-	kept := removePluginFiles(pluginsDir, stale, "no longer installed", dryRun)
-	ui.Success(fmt.Sprintf("opencode hooks (%d): %s", len(names), strings.Join(names, ", ")))
+	kept := removePluginFiles(k, pluginsDir, stale, "no longer installed", dryRun)
+	ui.Success(fmt.Sprintf("%s hooks (%d): %s", k.cli, len(names), strings.Join(names, ", ")))
 	return append(dests, kept...), nil
 }
 
@@ -313,15 +354,15 @@ func InstallOpencode(registry Registry, repoDir, pluginsDir string, disabled, re
 // because an entry without its hooks.json blocks every opencode tool call.
 // devexp/ is pruned once nothing was kept. It returns the paths it kept, which
 // the manifest should go on recording. reason labels the dry-run lines.
-func removeWholeOpencodePlugin(pluginsDir string, stale []string, reason string, dryRun bool) []string {
+func removeWholeOpencodePlugin(k *pluginKind, pluginsDir string, stale []string, reason string, dryRun bool) []string {
 	if why := entryKeepReason(pluginsDir, stale); why != "" {
-		ui.Warn(fmt.Sprintf("opencode plugin left installed and its hooks remain active: %s is %s, so devexp.js and devexp/ are both kept (removing only devexp/ would block every tool call). Move devexp.js aside and re-run to remove the plugin.",
-			filepath.Join(pluginsDir, opencodeEntry), why))
+		ui.Warn(fmt.Sprintf("%s left installed and its hooks remain active: %s is %s, so devexp.js and devexp/ are both kept (removing only devexp/ would block every tool call). Move devexp.js aside and re-run to remove the %s.",
+			k.label, filepath.Join(pluginsDir, opencodeEntry), why, k.noun))
 		return stale
 	}
-	kept := removePluginFiles(pluginsDir, stale, reason, dryRun)
+	kept := removePluginFiles(k, pluginsDir, stale, reason, dryRun)
 	if len(kept) == 0 {
-		pruneOpencodeDir(pluginsDir, dryRun)
+		pruneOpencodeDir(k, pluginsDir, dryRun)
 	}
 	return kept
 }
@@ -335,15 +376,20 @@ func removeWholeOpencodePlugin(pluginsDir string, stale []string, reason string,
 // registry may be nil: ownership by path needs none, and without it only the
 // modules a registry would name go unrecognised on disk.
 func UninstallOpencode(registry Registry, pluginsDir string, recorded []string, dryRun bool) ([]string, error) {
-	stale := stalePlugins(pluginsDir, registry, recorded, nil)
+	return uninstallPlugin(&opencodeKind, registry, pluginsDir, recorded, dryRun)
+}
+
+// uninstallPlugin is UninstallOpencode for any plugin kind.
+func uninstallPlugin(k *pluginKind, registry Registry, pluginsDir string, recorded []string, dryRun bool) ([]string, error) {
+	stale := stalePlugins(k, pluginsDir, registry, recorded, nil)
 	if len(stale) == 0 {
-		ui.Skipped("opencode plugin", "not installed")
+		ui.Skipped(k.label, "not installed")
 		return nil, nil
 	}
-	if _, err := checkPluginRoots(pluginsDir); err != nil {
+	if _, err := checkPluginRoots(k, pluginsDir); err != nil {
 		return stale, err
 	}
-	if kept := removeWholeOpencodePlugin(pluginsDir, stale, "uninstall", dryRun); len(kept) > 0 {
+	if kept := removeWholeOpencodePlugin(k, pluginsDir, stale, "uninstall", dryRun); len(kept) > 0 {
 		return kept, nil
 	}
 	return nil, nil
@@ -362,7 +408,7 @@ func UninstallOpencode(registry Registry, pluginsDir string, recorded []string, 
 //   - plugins/devexp/ must be a real directory when it exists. A symlink is
 //     refused outright: it may point at a source checkout, and even writing
 //     there would overwrite its files.
-func checkPluginRoots(pluginsDir string) (linked bool, err error) {
+func checkPluginRoots(k *pluginKind, pluginsDir string) (linked bool, err error) {
 	fi, err := os.Lstat(pluginsDir)
 	switch {
 	case os.IsNotExist(err):
@@ -378,7 +424,7 @@ func checkPluginRoots(pluginsDir string) (linked bool, err error) {
 	case !fi.IsDir():
 		return false, fmt.Errorf("%s exists and is not a directory — move it aside and re-run", pluginsDir)
 	default:
-		_, behind, err := behindSymlink(pluginsHome(pluginsDir), pluginsDir)
+		_, behind, err := behindSymlink(k.home(pluginsDir), pluginsDir)
 		linked = behind || err != nil
 	}
 
@@ -390,7 +436,7 @@ func checkPluginRoots(pluginsDir string) (linked bool, err error) {
 	case err != nil:
 		return false, err
 	case fi.Mode()&os.ModeSymlink != 0:
-		return false, fmt.Errorf("%s is a symlink — devexp writes and removes opencode plugin files only in a real directory; replace the link with a directory and re-run", dir)
+		return false, fmt.Errorf("%s is a symlink — devexp writes and removes %s files only in a real directory; replace the link with a directory and re-run", dir, k.label)
 	case !fi.IsDir():
 		return false, fmt.Errorf("%s exists and is not a directory — move it aside and re-run", dir)
 	}
@@ -430,7 +476,7 @@ func warnLeftBehind(pluginsDir string, paths []string) {
 // nor recorded in the manifest (then it is someone else's plugin). A recorded
 // devexp.js is replaced even when its header is gone, so a damaged entry can
 // be repaired by re-installing.
-func checkPluginDest(pluginsDir, dest string, recorded []string) error {
+func checkPluginDest(k *pluginKind, pluginsDir, dest string, recorded []string) error {
 	p := filepath.Join(pluginsDir, filepath.FromSlash(dest))
 	fi, err := os.Lstat(p)
 	if os.IsNotExist(err) {
@@ -447,8 +493,8 @@ func checkPluginDest(pluginsDir, dest string, recorded []string) error {
 		if err != nil {
 			return err
 		}
-		if !isDevexpEntry(content) {
-			return fmt.Errorf("%s exists and is not a devexp plugin entry — move it aside and re-run", p)
+		if !isDevexpEntry(k, content) {
+			return fmt.Errorf("%s exists and is not a %s — move it aside and re-run", p, k.entryNoun)
 		}
 	}
 	return nil
@@ -482,7 +528,7 @@ func writeIfChanged(pluginsDir, dest string, content []byte) error {
 // doesn't install them: recorded paths plus ownedOnDisk, minus keep, entry
 // first. A recorded path devexp never installs — a hand-edited manifest with
 // ../, a nested path, a foreign name — is reported and never returned.
-func stalePlugins(pluginsDir string, registry Registry, recorded, keep []string) []string {
+func stalePlugins(k *pluginKind, pluginsDir string, registry Registry, recorded, keep []string) []string {
 	skip := make(map[string]bool, len(keep))
 	for _, k := range keep {
 		skip[k] = true
@@ -505,12 +551,12 @@ func stalePlugins(pluginsDir string, registry Registry, recorded, keep []string)
 		}
 		if !isOwnedPluginPath(rel) {
 			skip[rel] = true
-			ui.Warn(fmt.Sprintf("%s left untouched: listed in the manifest but not a devexp plugin file", filepath.Join(pluginsDir, filepath.FromSlash(rel))))
+			ui.Warn(fmt.Sprintf("%s left untouched: listed in the manifest but not a devexp %s file", filepath.Join(pluginsDir, filepath.FromSlash(rel)), k.noun))
 			continue
 		}
 		add(rel)
 	}
-	for _, rel := range ownedOnDisk(pluginsDir, registry) {
+	for _, rel := range ownedOnDisk(k, pluginsDir, registry) {
 		add(rel)
 	}
 	return out
@@ -531,11 +577,11 @@ func isOwnedPluginPath(rel string) bool {
 // manifest: devexp.js while it is a devexp entry, and — only inside a real
 // devexp/ directory — hooks.json, package.json, utils.js and every registry
 // module name. It lets a run whose manifest was lost still remove the plugin.
-func ownedOnDisk(pluginsDir string, registry Registry) []string {
+func ownedOnDisk(k *pluginKind, pluginsDir string, registry Registry) []string {
 	var out []string
 	entry := filepath.Join(pluginsDir, opencodeEntry)
 	if fi, err := os.Lstat(entry); err == nil && fi.Mode().IsRegular() {
-		if content, err := os.ReadFile(entry); err == nil && isDevexpEntry(content) {
+		if content, err := os.ReadFile(entry); err == nil && isDevexpEntry(k, content) {
 			out = append(out, opencodeEntry)
 		}
 	}
@@ -594,13 +640,13 @@ func entryKeepReason(pluginsDir string, stale []string) string {
 // are removed. plugins/ and devexp/ are re-checked right before, and nothing
 // is removed through a symlinked plugins/: every file is kept (and stays
 // recorded, so a run after the link is replaced can clean up).
-func removePluginFiles(pluginsDir string, stale []string, reason string, dryRun bool) []string {
+func removePluginFiles(k *pluginKind, pluginsDir string, stale []string, reason string, dryRun bool) []string {
 	if len(stale) == 0 {
 		return nil
 	}
-	linked, err := checkPluginRoots(pluginsDir)
+	linked, err := checkPluginRoots(k, pluginsDir)
 	if err != nil {
-		ui.Warn(fmt.Sprintf("opencode plugin files left untouched: %v", err))
+		ui.Warn(fmt.Sprintf("%s files left untouched: %v", k.label, err))
 		return stale
 	}
 	if linked {
@@ -632,7 +678,7 @@ func removePluginFiles(pluginsDir string, stale []string, reason string, dryRun 
 		}
 		if err != nil && !os.IsNotExist(err) {
 			if rel == opencodeEntry {
-				ui.Warn(fmt.Sprintf("opencode plugin left installed and its hooks remain active: could not remove %s (%v)", p, err))
+				ui.Warn(fmt.Sprintf("%s left installed and its hooks remain active: could not remove %s (%v)", k.label, p, err))
 				return stale[i:]
 			}
 			ui.Warn(fmt.Sprintf("%s left untouched: %v", p, err))
@@ -647,8 +693,8 @@ func removePluginFiles(pluginsDir string, stale []string, reason string, dryRun 
 // pruneOpencodeDir removes pluginsDir/devexp once it is empty, and only when
 // it is a real directory: os.Remove on a symlink deletes the link whatever it
 // points at, while on a directory it refuses unless the directory is empty.
-func pruneOpencodeDir(pluginsDir string, dryRun bool) {
-	if linked, err := checkPluginRoots(pluginsDir); err != nil || linked {
+func pruneOpencodeDir(k *pluginKind, pluginsDir string, dryRun bool) {
+	if linked, err := checkPluginRoots(k, pluginsDir); err != nil || linked {
 		return // never remove through a symlinked plugins/, or one behind a symlink
 	}
 	dir := filepath.Join(pluginsDir, opencodeDir)
@@ -683,7 +729,7 @@ func CleanLegacyOpencode(pluginsDir, configPath string, dryRun bool) error {
 	// Nothing is removed through a symlinked plugins/: it can point at a source
 	// checkout whose hooks/opencode files carry exactly the legacy names and
 	// headers. Matches are reported instead.
-	linked, err := checkPluginRoots(pluginsDir)
+	linked, err := checkPluginRoots(&opencodeKind, pluginsDir)
 	if err != nil {
 		return fmt.Errorf("legacy flat install not cleaned up: %w", err)
 	}

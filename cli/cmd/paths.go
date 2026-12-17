@@ -284,3 +284,113 @@ func kimiTargetPaths(kimiCodeHome, home string, now time.Time) (kimiPaths, error
 		backup:    filepath.Join(root, ".devexp-backup-"+now.Format("20060102T150405")),
 	}, nil
 }
+
+// ── Pi paths ──────────────────────────────────────────────────────────────────
+//
+// Pi keeps everything under one configurable root as Kimi does: $PI_CODING_
+// AGENT_DIR when set, else ~/.pi/agent. Pi expands a leading `~` in that
+// variable itself, so devexp does too, or it would install somewhere other
+// than where Pi reads.
+
+// piPaths holds every destination the Pi install writes to.
+type piPaths struct {
+	// home is what the removal guard resolves symlinks from: the Pi root's
+	// parent, for the reason kimiPaths.home gives.
+	home string
+	root string // $PI_CODING_AGENT_DIR when set, else <home>/.pi/agent
+	// agents is where agent files are written; agentsRef is how they are
+	// named inside the installed skill and agent bodies (piAgentsRef).
+	agents     string
+	agentsRef  string
+	skills     string
+	extensions string // the hooks extension lands here: devexp.js + devexp/
+	mcp        string
+	settings   string
+	manifest   string
+	backup     string
+}
+
+// expandPiTilde applies Pi's own rule for PI_CODING_AGENT_DIR: `~` alone is
+// the home directory and `~/x` is x under it. Anything else is left as it is.
+func expandPiTilde(dir, home string) string {
+	if dir == "~" {
+		return home
+	}
+	if rest, ok := strings.CutPrefix(dir, "~/"); ok {
+		return filepath.Join(home, rest)
+	}
+	return dir
+}
+
+// resolvePiHome mirrors Pi's rule for its root and refuses the values that
+// would aim an install, and later a removal, somewhere it must never point —
+// the same refusals resolveKimiHome makes, minus Kimi's template forms: Pi
+// substitutes nothing in a skill body or in an agent's system prompt, so a
+// `$` in the root is just a character.
+func resolvePiHome(piDir, home string) (string, error) {
+	home, err := targetHome(home)
+	if err != nil {
+		return "", err
+	}
+	root, named := filepath.Join(home, ".pi", "agent"), "the Pi root ~/.pi/agent"
+	if strings.TrimSpace(piDir) != "" {
+		dir := expandPiTilde(piDir, home)
+		if !filepath.IsAbs(dir) {
+			return "", fmt.Errorf("PI_CODING_AGENT_DIR is %q, not an absolute path", piDir)
+		}
+		root, named = filepath.Clean(dir), "PI_CODING_AGENT_DIR"
+		// The root gets a manifest, a backup directory and removals, so it
+		// may not be the filesystem root, the home directory, or anything
+		// containing it. A path outside $HOME is allowed, as for Kimi.
+		if root == string(filepath.Separator) || root == home || strings.HasPrefix(home, root+string(filepath.Separator)) {
+			return "", fmt.Errorf("PI_CODING_AGENT_DIR is %q, which devexp will not install into", root)
+		}
+	}
+	// The root is written into installed skill and agent bodies, which are
+	// prompts a model reads: a control character would splice lines into
+	// them, and bytes that are not UTF-8 would not survive Pi reading them.
+	if strings.ContainsFunc(root, unicode.IsControl) {
+		return "", fmt.Errorf("%s is %q, which contains a control character devexp will not write into an agent file", named, root)
+	}
+	if !utf8.ValidString(root) {
+		return "", fmt.Errorf("%s is %q, which is not valid UTF-8 and cannot be written into an agent file unchanged", named, root)
+	}
+	return root, nil
+}
+
+// piAgentsRef is how an installed agent file is named inside a prompt. Pi's
+// read tool expands a leading `~/` against the home directory, so with the
+// default root the tilde form is used and no environment-derived string goes
+// into a prompt at all; with a custom root it is the absolute path, as for
+// Kimi (kimiAgentsRef).
+func piAgentsRef(root, home string) string {
+	if root == filepath.Join(home, ".pi", "agent") {
+		return "~/.pi/agent/agents"
+	}
+	return filepath.Join(root, "agents")
+}
+
+// piTargetPaths resolves the Pi destinations. now is passed in so the backup
+// directory's name is assertable.
+func piTargetPaths(piDir, home string, now time.Time) (piPaths, error) {
+	root, err := resolvePiHome(piDir, home)
+	if err != nil {
+		return piPaths{}, err
+	}
+	cleanHome, err := targetHome(home)
+	if err != nil {
+		return piPaths{}, err
+	}
+	return piPaths{
+		home:       filepath.Dir(root),
+		root:       root,
+		agents:     filepath.Join(root, "agents"),
+		agentsRef:  piAgentsRef(root, cleanHome),
+		skills:     filepath.Join(root, "skills"),
+		extensions: filepath.Join(root, "extensions"),
+		mcp:        filepath.Join(root, "mcp.json"),
+		settings:   filepath.Join(root, "settings.json"),
+		manifest:   filepath.Join(root, ".devexp-manifest.json"),
+		backup:     filepath.Join(root, ".devexp-backup-"+now.Format("20060102T150405")),
+	}, nil
+}

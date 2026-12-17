@@ -87,6 +87,36 @@ func kimiEntryFor(r resolved) kimiEntry {
 // content — so a second install reports "already configured" and leaves the
 // file alone.
 func InstallKimi(mcps []MCP, env map[string]string, path string, owned map[string]string, dryRun, reinstall bool) (map[string]string, error) {
+	return installServers(kimiDialect, mcps, env, path, owned, dryRun, reinstall)
+}
+
+// dialect is what differs between the CLIs whose MCP servers are the
+// "mcpServers" object of a JSON file devexp merges into — Kimi and Pi. The
+// merge, the ownership record, pruning, the re-check before writing and the
+// atomic write are one set of rules for both; the shape of an entry, the
+// CLI's own schema check, and what a bad entry costs the user are not.
+type dialect struct {
+	cli            string                      // how the CLI is named in messages
+	entryFor       func(resolved) any          // the entry devexp writes for one MCP
+	validate       func(json.RawMessage) error // the CLI's own check of one entry
+	nullWarning    func(path string) string    // an "mcpServers": null in the file
+	invalidWarning func(path, name string, err error) string
+}
+
+var kimiDialect = dialect{
+	cli:      "Kimi",
+	entryFor: func(r resolved) any { return kimiEntryFor(r) },
+	validate: validateKimiEntry,
+	nullWarning: func(path string) string {
+		return fmt.Sprintf(`%q has "mcpServers": null, which Kimi rejects — while it is there Kimi loads no MCP servers at all. devexp repairs it if it writes anything below; if it writes nothing, replace it with {} by hand.`, path)
+	},
+	invalidWarning: func(path, name string, err error) string {
+		return fmt.Sprintf("%q: the %q entry is one Kimi rejects (%v) — while it is there Kimi loads no MCP servers at all, devexp's included. devexp left it alone; fix or remove it.", path, name, err)
+	},
+}
+
+// installServers is InstallKimi's merge, for any dialect.
+func installServers(d dialect, mcps []MCP, env map[string]string, path string, owned map[string]string, dryRun, reinstall bool) (map[string]string, error) {
 	doc, servers, nullServers, err := loadKimiConfig(path)
 	if err != nil {
 		names := make([]string, 0, len(mcps))
@@ -96,7 +126,7 @@ func InstallKimi(mcps []MCP, env map[string]string, path string, owned map[strin
 		return owned, &ConfigRefusedError{Path: path, Reason: err, Servers: names}
 	}
 
-	warnInvalidEntries(path, servers, owned, nullServers)
+	warnInvalidEntries(d, path, servers, owned, nullServers)
 
 	// Every name this run installs, whether or not it could be written. It is
 	// what "no longer installed" means for pruning: a deselection or a
@@ -133,7 +163,7 @@ func InstallKimi(mcps []MCP, env map[string]string, path string, owned map[strin
 		if m.scope() == "project" {
 			// No keepOwned: see `selected` above — this one is not installed
 			// here at all, so an entry from an earlier scope is pruned.
-			ui.Skipped(m.Name, "project-scoped MCPs are not installed for Kimi")
+			ui.Skipped(m.Name, "project-scoped MCPs are not installed for "+d.cli)
 			continue
 		}
 		r := resolveMCP(m, env)
@@ -142,17 +172,17 @@ func InstallKimi(mcps []MCP, env map[string]string, path string, owned map[strin
 			keepOwned(m.Name)
 			continue
 		}
-		raw, err := encodeJSON(kimiEntryFor(r))
+		raw, err := encodeJSON(d.entryFor(r))
 		if err != nil {
 			ui.Warn(fmt.Sprintf("%s — could not be encoded for mcp.json (%v); skipping it", m.Name, err))
 			keepOwned(m.Name)
 			continue
 		}
-		if err := validateKimiEntry(raw); err != nil {
+		if err := d.validate(raw); err != nil {
 			// A registry entry devexp itself cannot write validly. Skipping it
 			// keeps the file loadable; writing it would cost the user every
-			// other MCP server in it.
-			ui.Warn(fmt.Sprintf("%s — devexp would write an entry Kimi rejects (%v); skipping it", m.Name, err))
+			// other MCP server in it (under Kimi) or this one (under Pi).
+			ui.Warn(fmt.Sprintf("%s — devexp would write an entry %s rejects (%v); skipping it", m.Name, d.cli, err))
 			keepOwned(m.Name)
 			continue
 		}
@@ -205,7 +235,7 @@ func InstallKimi(mcps []MCP, env map[string]string, path string, owned map[strin
 	if err != nil {
 		return owned, fmt.Errorf("mcp: %w", err)
 	}
-	if err := verifyKimiConfig(data, newOwned); err != nil {
+	if err := verifyServers(d, data, newOwned); err != nil {
 		return owned, fmt.Errorf("mcp: %q was left untouched: the file devexp was about to write %w", path, err)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -299,20 +329,20 @@ func ownsEntry(existing json.RawMessage, recorded string) bool {
 // unloadable. devexp leaves them alone — writing does not make them worse —
 // but the user has to be told, because while one of them is there Kimi loads
 // no MCP server at all, devexp's included, and says so only in its log.
-func warnInvalidEntries(path string, servers *jsonObject, owned map[string]string, nullServers bool) {
+func warnInvalidEntries(d dialect, path string, servers *jsonObject, owned map[string]string, nullServers bool) {
 	// "mcpServers": null is not "no servers" — Kimi requires an object and
 	// rejects the whole file without one. Writing below repairs it; saying so
 	// matters for the run that writes nothing.
 	if nullServers {
-		ui.Warn(fmt.Sprintf(`%q has "mcpServers": null, which Kimi rejects — while it is there Kimi loads no MCP servers at all. devexp repairs it if it writes anything below; if it writes nothing, replace it with {} by hand.`, path))
+		ui.Warn(d.nullWarning(path))
 	}
 	for _, name := range servers.keys {
 		raw, _ := servers.get(name)
 		if ownsEntry(raw, owned[name]) {
 			continue // devexp's own, and about to be revalidated or replaced
 		}
-		if err := validateKimiEntry(raw); err != nil {
-			ui.Warn(fmt.Sprintf("%q: the %q entry is one Kimi rejects (%v) — while it is there Kimi loads no MCP servers at all, devexp's included. devexp left it alone; fix or remove it.", path, name, err))
+		if err := d.validate(raw); err != nil {
+			ui.Warn(d.invalidWarning(path, name, err))
 		}
 	}
 }
@@ -342,6 +372,11 @@ func renderKimiConfig(doc, servers *jsonObject) ([]byte, error) {
 // the file and already invalid has been warned about, and refusing to write
 // because of it would leave the user with no way to install anything.
 func verifyKimiConfig(data []byte, wrote map[string]string) error {
+	return verifyServers(kimiDialect, data, wrote)
+}
+
+// verifyServers is verifyKimiConfig for any dialect.
+func verifyServers(d dialect, data []byte, wrote map[string]string) error {
 	doc, err := decodeObject(data)
 	if err != nil {
 		return fmt.Errorf("would not have been readable (%v)", err)
@@ -359,8 +394,8 @@ func verifyKimiConfig(data []byte, wrote map[string]string) error {
 		if !ok {
 			return fmt.Errorf("would not have contained the %q entry", name)
 		}
-		if err := validateKimiEntry(raw); err != nil {
-			return fmt.Errorf("would have held a %q entry Kimi rejects: %w", name, err)
+		if err := d.validate(raw); err != nil {
+			return fmt.Errorf("would have held a %q entry %s rejects: %w", name, d.cli, err)
 		}
 	}
 	return nil
