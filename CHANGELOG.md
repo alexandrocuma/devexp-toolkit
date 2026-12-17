@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Verified end to end against Pi 1.10.0 with a scripted model: the skills are listed, `pi mcp list` connects the installed server, each security guard blocks in a real session, a missing `hooks.json` blocks every call, and a devexp agent is delegated to through Pi's example subagent extension with its mapped tools and `--model`.
 - Orca is deliberately not a target: it launches Claude Code or Pi, which load devexp themselves.
 
+### Fixed
+
+- **Go toolchain go1.26.11 → go1.26.12 for GO-2026-7052** (excessive CPU in `net/http/httputil`'s ReverseProxy with many trailers), which `govulncheck` reports as called through `ui.Error` → `fmt.Fprintf` on every release platform and which had turned the weekly `ci` run on `main` red. Only the `toolchain` line in `cli/go.mod` changes; the Go tests pass on the new patch and `./scripts/govulncheck.sh` exits 0 on all four platforms. GO-2026-6629 (`golang.org/x/text`) remains as a module finding with nothing calling it, for the next dependency bump.
+
 ## [0.13.0] - 2026-11-25
 
 ### Changed
