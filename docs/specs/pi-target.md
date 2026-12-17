@@ -1,6 +1,6 @@
 # Tech Spec: Pi install target
 
-**Status**: approved
+**Status**: in-build
 **Shape**: epic
 **Owner**: Alexandro Cu
 **Approved by**: Alexandro Cu
@@ -63,14 +63,15 @@ It builds on: `cli/cmd/targets.go`, `cli/cmd/install.go`, `cli/cmd/paths.go`, `c
 - `targetPi` (`"pi"`, label `Pi`), accepted by `--target pi`, in `allTargets` after `kimi`, offered by the wizard.
 - `detectPi()`: `pi` on PATH, `pi --version` parsed, at least **0.99.0** (the release that made MCP built in). An older Pi is reported as found but skipped, the way `kimiDetection.notice()` does it.
 - Also reads `<root>/settings.json` (read-only) and adds a notice when `extensions` contains `-builtin:mcp`, since the MCP servers devexp installs would then never load.
-- `piTargetPaths()`: root from `$PI_CODING_AGENT_DIR` (Pi's own override), else `~/.pi/agent`; refuses a root devexp must not write to, as `kimiTargetPaths` does; also gives the backup dir and the reference form of the agents dir used in rewritten text.
-- `doUninstallPi()`: removes the manifest-owned agents, skills, the `extensions/devexp/` directory and the owned `mcp.json` entries, then the manifest.
+- `piTargetPaths()`: root from `$PI_CODING_AGENT_DIR` (Pi's own override, with a leading `~` expanded as Pi expands it), else `~/.pi/agent`; refuses a root devexp must not write to, as `kimiTargetPaths` does; also gives the backup dir and the reference form of the agents dir used in rewritten text.
+- `doUninstallPi()`: removes the manifest-owned agents, skills, the extension (`extensions/devexp.js` and `extensions/devexp/`, together or not at all) and the owned `mcp.json` entries, then the manifest.
 
 ### S-4.2 MCP servers
 - Merges the selected registry servers into `<root>/mcp.json` under `mcpServers`, with `$schema` left as the user has it.
 - Ownership comes from the manifest: devexp adds, updates and removes only entries it recorded. An entry with the same name that devexp does not own is left alone and reported.
 - A file devexp cannot parse without losing content is refused (`mcp.ConfigRefusedError`), as Kimi's merge does.
-- Secrets and env values are handled exactly as the Kimi MCP step handles them. The groom confirms which `internal/mcp` code is shared rather than copied.
+- Values are resolved at install time exactly as the Kimi MCP step resolves them, and the merge is Kimi's own code, shared through a per-CLI dialect. Pi, unlike Kimi, expands `$NAME`/`${NAME}` in `env` and `headers` and runs a value that starts with `!`, so every value there is written escaped (`$`→`$$`, a leading `!`→`$!`) and Pi reads it back literally.
+- An MCP whose name Pi refuses (anything but letters, digits, `_` and `-`) or whose transport is `sse`, which Pi rejects, is skipped with the reason.
 
 ### S-4.3 Skills
 - Copies each enabled skill directory to `<root>/skills/<name>/`, supporting files included.
@@ -80,17 +81,17 @@ It builds on: `cli/cmd/targets.go`, `cli/cmd/install.go`, `cli/cmd/paths.go`, `c
 
 ### S-4.4 Agents
 - Writes each enabled agent to `<root>/agents/<name>.md` with front matter rebuilt through a YAML parser, as `transformForKimi` does: `name`, `description`, and `tools` when the source restricts them.
-- Maps Claude Code tool names to Pi's built-in tools: `Read→read`, `Bash→bash`, `Edit→edit`, `Write→write`, `Grep→grep`, `Glob→find`, `LS→ls`. Every other name (`WebFetch`, `WebSearch`, `Agent`, `Skill`, task and todo tools, MCP tools) is dropped and reported at install time. An agent with no tool restriction gets no `tools` key.
+- Maps Claude Code tool names to Pi's built-in tools: `Read→read`, `Bash→bash`, `Edit→edit`, `Write→write`, `Grep→grep`, `Glob→find`, `LS→ls`, and `Skill→read`, because Pi loads a skill by reading its `SKILL.md`. `mcp__…` names pass through, since `--tools` accepts them. Every other name (`WebFetch`, `WebSearch`, `Agent`, task and todo tools) is dropped and reported at install time. An agent with no tool restriction gets no `tools` key.
 - Writes `model:` only when `--model` or the config's `model` is set. Otherwise it writes none, so the user's own Pi configuration decides.
 - devexp's skills read agent files and follow them in the current context; they never delegate by agent name (repo rule). So the installed agents work with no subagent extension. When no extension in `<root>/extensions/` registers a `subagent` tool, the install says delegation is unavailable. It does not install one.
 - `color`, `memory` and other Claude-only keys are dropped, so nobody reads an installed file and assumes they work.
 
 ### S-4.5 Hooks extension
-- Installs a Pi extension at `<root>/extensions/devexp/` (Pi loads `extensions/*/index.js`): an adapter `index.js` from a new `hooks/pi/` source directory, the selected opencode hook modules plus `utils.js` and `package.json`, and a `hooks.json` selection in the same shape `devexp-plugin.js` reads.
+- Installs a Pi extension in the opencode plugin's layout: the entry `<root>/extensions/devexp.js`, from `hooks/pi/devexp-extension.js`, plus `<root>/extensions/devexp/` holding the selected opencode hook modules, `utils.js`, `package.json` and a `hooks.json` selection in the same shape `devexp-plugin.js` reads. Pi loads top-level `extensions/*.js` and never `extensions/devexp/`, which has no index file and whose `package.json` has no `pi` key. The opencode installer is parameterised by a plugin kind, so its ownership, symlink and all-or-nothing removal rules apply to Pi unchanged.
 - The adapter maps Pi's events onto the opencode module contract:
-  - `tool_call` → each module's `tool.execute.before` handler, in selection order. A thrown error becomes `{ block: true, reason }`. The guards' own blocks also set `terminate`, so the model stops instead of retrying.
+  - `tool_call` → each module's `tool.execute.before` handler, in selection order. A thrown error becomes `{ block: true, reason }`. `terminate` is not set: the call is blocked and the model sees the reason and goes on, as it does under every other CLI.
   - `tool_result` of a successful `write` or `edit` → the `file.edited` handlers (lint, format, test on save), queued and advisory, as in opencode.
-  - Pi's tool inputs (`input.command`, `input.path`) are reshaped into the argument names the modules read. The groom confirms the exact field names against Pi 1.10.
+  - Pi's tool inputs are reshaped into the argument names the modules read, confirmed against Pi 1.10's tool schemas: `bash {command}`; `read {path}`, `write {path, content}` and `edit {path, edits[{oldText, newText}]}`, with `path` resolved as Pi resolves it (`~`, a leading `@`, the session cwd) into an absolute `filePath`, and every `newText` — in any form Pi accepts, including a JSON string — joined into `newString`; Pi's `find` is opencode's `glob`.
 - The adapter keeps every failure rule of `devexp-plugin.js`: a missing, invalid or empty `hooks.json` blocks every tool call; a fail-closed module that will not load blocks every tool call; other modules are skipped with a logged error. The installer never writes an empty selection; with every hook off it installs no extension at all.
 - Every hook needs an `opencode.module` already (repo rule), so the registry needs no new per-hook block. A hook is enabled for Pi when it is enabled for opencode, unless `pi.enabled` in its registry entry says otherwise.
 
@@ -104,7 +105,7 @@ It builds on: `cli/cmd/targets.go`, `cli/cmd/install.go`, `cli/cmd/paths.go`, `c
 
 ## S-5 Data Model
 
-- **Manifest** `<root>/.devexp-manifest.json`: the same `manifest` struct the other targets use (`MCPs` map of owned server names, `Agents`, `Skills`, `Hooks` lists). It is the only ownership record, saved in a `defer` so a failing step still records what it wrote.
+- **Manifest** `<root>/.devexp-manifest.json`: the same `manifest` struct the other targets use (`MCPs` map of owned server names, `Agents` and `Skills` lists, and `Plugins` for the extension files, as opencode records its plugin). It is the only ownership record, saved in a `defer` so a failing step still records what it wrote.
 - **`mcp.json`**: the user's file. devexp owns only the `mcpServers` entries named in the manifest.
 - **`extensions/devexp/hooks.json`**: a non-empty JSON array of `{ name, module, export, failClosed }`, in registry order. It is the opencode selection format unchanged.
 - **Backups**: existing files devexp would overwrite go to a timestamped backup dir under the root, as `backupExisting` / `backupExistingDirs` do for Kimi.
@@ -118,7 +119,7 @@ It builds on: `cli/cmd/targets.go`, `cli/cmd/install.go`, `cli/cmd/paths.go`, `c
 | Detection | `pi --version` prints a semver; below 0.99.0 means skipped with a notice |
 | Skill file | Agent Skills `SKILL.md`; Pi warns on violations, devexp reports them first |
 | Agent file | YAML front matter `name`, `description`, optional `tools` (comma list of Pi tool names) and `model`; the convention of Pi's example subagent extension, which the owner's extension also follows |
-| Extension | `extensions/devexp/index.js` exports one default function `(pi) => void` that subscribes to `tool_call` and `tool_result` |
+| Extension | `extensions/devexp.js` exports one default async function `(pi) => void` that subscribes to `tool_call` and `tool_result`; nothing else in `extensions/devexp/` is loaded by Pi |
 | Hook module | unchanged opencode contract: a named export returning `{ 'tool.execute.before'?, 'file.edited'? }` |
 | Uninstall | `./uninstall.sh` removes manifest-owned items for Pi; with no manifest it removes nothing and says so |
 
@@ -172,12 +173,20 @@ M2 to M5 touch separate packages and can be built in parallel once M1 lands.
 
 ## S-10 Open Questions
 
-- [ ] Should devexp offer an opt-in to install a subagent extension when none is found? **Recommended default: no.** Report it, link Pi's example, and keep D4. Does not block any milestone.
-- [ ] Is `pi.enabled` per hook needed, or is "enabled for opencode" enough? **Recommended default:** add the key but leave it unset everywhere, so behaviour equals opencode's until a hook needs to differ. Settle in M5.
-- [ ] The exact Pi 1.10 input field names for `write` and `edit` (`path`, `content`, edit ranges). **Recommended default:** confirm from Pi's type definitions in M5's groom. Moved to M5: blocks its implementation, not its grooming.
-- [ ] Should `install.sh` print the Pi version it detected, as it does for Kimi? **Recommended default: yes.** Settle in M1.
+- [x] Should devexp offer an opt-in to install a subagent extension when none is found? **Settled: no.** The install reports it and names Pi's example; D4 stands.
+- [x] Is `pi.enabled` per hook needed, or is "enabled for opencode" enough? **Settled:** a `pi` block is optional and read when present (`enabled`, `reason`); no hook has one, so Pi's selection equals opencode's.
+- [x] The exact Pi 1.10 input field names for `write` and `edit`. **Settled:** `path` and `content`; `edits[]` of `{oldText, newText}` — see S-4.5.
+- [x] Should `install.sh` print the Pi version it detected, as it does for Kimi? **Settled: no.** The premise was wrong — the Kimi target does not print its version either. A version is named only when it disqualifies Pi.
 
 ## Amendments
 
 | Date | Section | Change | Reason |
 |------|---------|--------|--------|
+| 2026-12-16 | S-4.5, S-6, S-4.1 | Extension installed as `extensions/devexp.js` + `extensions/devexp/` (opencode's layout), not `extensions/devexp/index.js`; entry source is `hooks/pi/devexp-extension.js` | Pi loads top-level `extensions/*.js` and ignores a subdirectory with no index, so the opencode installer's layout and its ownership and removal rules could be reused as they are rather than duplicated |
+| 2026-12-16 | S-4.5 | A block no longer sets `terminate` | Matches every other CLI, where a blocked call returns its reason to the model and the session goes on; ending the turn would also cut off "confirm with the user first" |
+| 2026-12-16 | S-4.5, S-10 | Pi's tool input fields confirmed and listed; edit text read in every form Pi accepts | Q3 answered from Pi 1.10's tool schemas; Pi accepts `edits` as a JSON string, so a guard reading only the array form could be bypassed |
+| 2026-12-16 | S-4.2 | `env`/`headers` values written escaped; names Pi refuses and `sse` entries skipped | Pi expands `$NAME` and runs a value starting with `!` (core/resolve-config-value.js); writing a resolved secret unescaped could rewrite it or execute it |
+| 2026-12-16 | S-4.4 | `Skill` maps to `read`; `mcp__…` names pass through | Pi loads skills with `read`, so dropping `Skill` reported a loss that is not one; `--tools` accepts MCP names |
+| 2026-12-16 | S-4.1 | A leading `~` in `PI_CODING_AGENT_DIR` is expanded | Pi expands it itself (`getAgentDir`); not doing so would install where Pi does not read |
+| 2026-12-16 | S-5 | Extension files recorded in the manifest's `Plugins` list, not `Hooks` | The Pi extension is installed by the opencode plugin code, which records `Plugins` |
+| 2026-12-16 | S-10 | All four open questions settled | Answered during the build; Q4's premise (Kimi prints its version) was wrong |
