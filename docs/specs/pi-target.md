@@ -6,7 +6,7 @@
 **Approved by**: Alexandro Cu
 **Approved on**: 2026-12-16
 **Approved in**: commit "docs(spec): pi-target approved"
-**Tickets**: —
+**Tickets**: #245 (M1–M6, delivered in one pull request)
 
 ## S-1 Overview
 
