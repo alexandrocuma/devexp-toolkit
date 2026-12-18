@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`/devxp`, `/refine` and `/deliver` reports no longer end with a `Next:` block** suggesting the command to type next (`/refine`, `/deliver`, `/improve`), and an epic's `/refine` handoff no longer ends with a list of `/deliver <ID>` lines. The per-ticket handoff table stays, with its Start column. The report says what was done; the next command is the user's choice. `/monitor`, `/release` and `/cleanup` keep theirs.
+
 ## [0.14.0] - 2026-12-16
 
 ### Added
