@@ -593,9 +593,6 @@ If the `/release` skill is not installed, **do not improvise a release**: report
   Review:          <findings addressed / approved>
   Release:         <v<version> — per target: shipped | awaiting-external | blocked | skipped / deferred — finish with /release <ticket-id> / failed at <step> / skipped>
   Cleanup:         <retired by /release / preserved — release did not complete>
-
-Next:
-  /improve   — run a health check now that new code is live
 ```
 
 ---

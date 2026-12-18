@@ -490,21 +490,14 @@ Refinement complete
   Release:      <affected targets from the groom plan + impact notes, e.g. "api, android — android needs store build">
   Deck:         <path> [+ link] / not produced — <reason>
   Approval:     approved by <name> on <date> / skipped / pending
-
-Next:
-  /deliver <ticket-id>   — pick this up and build it
 ```
 
-**Epic — the handoff list.** For an epic, the report ends with one row per ticket instead of a single `/deliver` line, so anyone can pick up a ticket with everything they need:
+**Epic — the handoff list.** For an epic, the report ends with one row per ticket, so anyone can pick up a ticket with everything they need:
 
 ```
 Handoff (<N> tickets):
   | Ticket | Plan | Deck | Groom | Approval | Start |
   | <ID>   | ~/.claude/agent-memory/grooming-agent/plans/<ID>.md | <path or link / none — reason> | READY TO GROOM / CORRECTED / NEEDS TICKET CORRECTION / BLOCKED | approved / skipped / pending | now / after <ID>[, <ID>] / blocked — <reason> |
-
-Start now (they can run at the same time, each in its own worktree):
-  /deliver <ID>
-  /deliver <ID>
 ```
 
 - **Groom** shows the grooming agent's own verdict.
