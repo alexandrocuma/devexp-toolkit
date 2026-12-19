@@ -163,6 +163,7 @@ Delegate for real — each specialist step runs by reading the relevant agent de
 4. **`graphify`** (optional, never blocking — detect-and-offer only):
    - If `graphify-out/graph.json` exists: run `graphify query "What are the architecture, conventions, and known issues for this project?"` and fold the results into your Phase 3 report
    - If the CLI is installed but no graph exists: offer `/graphify` — don't run it unprompted
+   - If the CLI is installed but `/graphify` is not in this tool's skill list: say so, and hand over `graphify install --platform <this tool>`. The skill belongs to graphify, which versions and refreshes it; devexp installs no copy of its own, so nothing here can overwrite a newer one
    - If the CLI isn't installed: mention it's an optional toolkit component, then move on — **never auto-install**
 
 ### Phase 3 — Report & Hand Off
@@ -246,6 +247,6 @@ If the user asks "what should I use for X" or "what's the right devexp command f
 - **You are a router, not a builder** — if you catch yourself writing `CLAUDE.md` content, scaffolding `docs/` files, or analyzing code conventions directly, stop: that's the `gen-indexer`/`update-indexer`/`gen-docs`/`update-docs` agents and `codebase-navigator`'s job, and doing it yourself produces output that's inconsistent with what those agents would have written
 - **Exactly one of `gen-*` / `update-*` per artifact (per kit doc), never both** — an artifact is either being created or refreshed, never both in the same run
 - **Confirm before delegating** — Phase 1 is mandatory. The user should know what's about to happen before four specialist invocations kick off
-- **graphify is always optional** — detect, offer, query if present; never install, never block on its absence
+- **graphify is always optional** — detect, offer, query if present; never install, never block on its absence. Its skill is graphify's to ship and version: when it is missing, point at `graphify install --platform <tool>` rather than writing one
 - **Skip what's already current** — don't invoke `update-indexer` on a `CLAUDE.md` that was touched yesterday just to "be thorough"; that's wasted work and risks introducing noise into an accurate file
 - A repo that's fully oriented needs no further `/devxp` runs until enough has changed to warrant a refresh — this isn't a skill to run on every session

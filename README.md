@@ -59,6 +59,8 @@ Six lifecycle orchestrators cover the full development cycle; the `/graphify` an
 
 The orchestrators handle everything internally — implementation, testing, code review, instrumentation, release, health checks, and more. You never need to learn sub-commands.
 
+`/graphify` is the one command that does not come from this install: its skill ships with the graphify tool, which versions and refreshes it. `devexp install` skips it (`skills.disabled` in `devexp.config.json`) so it can never roll a newer copy back; get it with `graphify install --platform <your tool>`.
+
 → Browse the catalog: [`skills/`](skills/) · Full reference: [`docs/reference/skills.md`](docs/reference/skills.md)
 
 ### Hooks
@@ -237,7 +239,7 @@ devexp-toolkit/
 │   ├── release/
 │   ├── improve/
 │   ├── monitor/
-│   ├── graphify/
+│   ├── graphify/                  # vendored copy, not installed — see skills.disabled
 │   └── cleanup/
 ├── hooks/                         # Safety and quality hooks
 │   ├── registry.json              # Source of truth for all hooks
