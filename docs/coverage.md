@@ -34,7 +34,7 @@ All specialist capabilities are inline within orchestrators, invoked as agents, 
 
 | Component | Type | Description |
 |-----------|------|-------------|
-| `graphify` | skill | Build a persistent knowledge graph from any codebase — queryable across sessions |
+| `graphify` | skill | Build a persistent knowledge graph from any codebase — queryable across sessions; the skill is installed by graphify itself, not by devexp |
 | `devxp` | skill | Entry point — orients on any repo, ensures CLAUDE.md and docs/ exist |
 | `codebase-navigator` | agent | Maps codebase structure, conventions, entry points; maintains persistent atlas |
 | `feature-path-tracer` | agent | Traces single execution paths end-to-end before implementing |

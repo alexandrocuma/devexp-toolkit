@@ -2,7 +2,7 @@
 
 ## The Eight Commands
 
-The toolkit runs through eight slash commands — six lifecycle orchestrators and two utilities (`/graphify`, `/cleanup`). Type `/` in Claude Code and you'll see exactly these:
+The toolkit runs through eight slash commands — six lifecycle orchestrators and two utilities (`/graphify`, `/cleanup`). Seven of the eight come from the install; `/graphify` comes from the graphify tool itself (`graphify install --platform <your tool>`), which devexp deliberately skips so it cannot overwrite a newer copy:
 
 | Command | When to use |
 |---------|-------------|
@@ -85,6 +85,7 @@ The first four orchestrators *build* software and `/release` *ships* it; `/monit
 - `/monitor <surface>` scopes the review to a single detected surface
 
 ### `/graphify`
+- **Not installed by devexp.** `skills/graphify/` is a vendored copy kept for reference and disabled through `skills.disabled` in `devexp.config.json`: graphify versions and refreshes its own skill (`graphify install --platform <tool>`), and a second writer here would roll that back
 - Builds a persistent knowledge graph from the codebase
 - Queryable across sessions via `graphify query "<question>"`
 - Referenced by other orchestrators (dev-agent, tech-lead) for prior bug root causes, conventions, and known debt

@@ -5,7 +5,7 @@
     "disabled": []
   },
   "skills": {
-    "disabled": []
+    "disabled": ["graphify"]
   },
   "hooks": {
     "disabled": []
