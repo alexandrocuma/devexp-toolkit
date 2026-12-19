@@ -89,7 +89,7 @@ cd devexp-toolkit
 
 `install.sh` builds the `devexp` Go CLI from `cli/` (only when `bin/devexp` doesn't exist yet) and execs `devexp install`. Because `devexp` reads agents, skills, hooks, and MCPs live from disk when run inside a clone, editing them needs no rebuild — just re-run `./install.sh`. After pulling Go changes under `cli/`, rebuild with `rm bin/devexp && ./install.sh` ([Updating](docs/guides/install.md#updating)).
 
-The installer detects which AI coding CLI(s) you have installed — **Claude Code**, **opencode** and **Kimi Code CLI** — and when more than one is present it asks which to target, in any combination. Without a terminal it installs for all of them. Kimi Code gets MCP servers, agents, skills and hooks, and `./uninstall.sh` removes them again ([details](docs/guides/install.md#kimi-code-cli)).
+The installer detects which AI coding CLI(s) you have installed — **Claude Code**, **opencode**, **Kimi Code CLI** and **Pi** — and when more than one is present it asks which to target, in any combination. Without a terminal it installs for all of them. Kimi Code and Pi get MCP servers, agents, skills and hooks, and `./uninstall.sh` removes them again ([Kimi](docs/guides/install.md#kimi-code-cli), [Pi](docs/guides/install.md#pi)). Orca needs no target of its own: the Claude Code or Pi it launches loads devexp.
 
 ### Common flags
 
@@ -102,19 +102,19 @@ Any of these flags except `--model` skips the interactive wizard. So does having
 ./install.sh --skills-only           # only install skills
 ./install.sh --mcps-only             # only register MCP servers
 ./install.sh --agents-only --model sonnet   # also rewrite the model: line of agents that declare one
-./install.sh --target claude,opencode       # install only for these CLIs (claude, opencode, kimi)
+./install.sh --target claude,opencode       # install only for these CLIs (claude, opencode, kimi, pi)
 ```
 
 ### What gets installed where
 
-`$KIMI` is `$KIMI_CODE_HOME`, or `~/.kimi-code` when unset. MCP servers, agents, skills and hooks are all written there.
+`$KIMI` is `$KIMI_CODE_HOME`, or `~/.kimi-code` when unset; `$PI` is `$PI_CODING_AGENT_DIR`, or `~/.pi/agent` when unset. For each, MCP servers, agents, skills and hooks are all written there.
 
-| Component | Claude Code | opencode | Kimi Code CLI |
-|-----------|-------------|----------|---------------|
-| Agents | `~/.claude/agents/` | `~/.config/opencode/agents/` (frontmatter transformed) | `$KIMI/agents/` (frontmatter transformed) |
-| Skills | `~/.claude/skills/` | `~/.config/opencode/commands/` (flat `.md`, `name:` stripped) | `$KIMI/skills/<name>/` (with supporting files) |
-| Hooks | `~/.claude/settings.json` (shell scripts, per-tool matchers) | `~/.config/opencode/plugins/devexp.js` + `devexp/` | `[[hooks]]` block in `$KIMI/config.toml`, running scripts copied to `$KIMI/hooks/` |
-| MCPs | via `claude mcp add` | `~/.config/opencode/config.json` | `mcpServers` key of `$KIMI/mcp.json` |
+| Component | Claude Code | opencode | Kimi Code CLI | Pi |
+|-----------|-------------|----------|---------------|----|
+| Agents | `~/.claude/agents/` | `~/.config/opencode/agents/` (frontmatter transformed) | `$KIMI/agents/` (frontmatter transformed) | `$PI/agents/` (frontmatter transformed) |
+| Skills | `~/.claude/skills/` | `~/.config/opencode/commands/` (flat `.md`, `name:` stripped) | `$KIMI/skills/<name>/` (with supporting files) | `$PI/skills/<name>/` (with supporting files) |
+| Hooks | `~/.claude/settings.json` (shell scripts, per-tool matchers) | `~/.config/opencode/plugins/devexp.js` + `devexp/` | `[[hooks]]` block in `$KIMI/config.toml`, running scripts copied to `$KIMI/hooks/` | `$PI/extensions/devexp.js` + `devexp/` (the opencode modules) |
+| MCPs | via `claude mcp add` | `~/.config/opencode/config.json` | `mcpServers` key of `$KIMI/mcp.json` | `mcpServers` key of `$PI/mcp.json` |
 
 For Claude Code, existing agents and skills are backed up before any overwrite (the opencode install has no backup step). `install.sh` is idempotent.
 

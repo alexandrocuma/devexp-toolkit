@@ -80,6 +80,7 @@ var installers = map[target]func(*installOpts) error{
 	targetClaude:   doInstallClaude,
 	targetOpencode: doInstallOpencode,
 	targetKimi:     doInstallKimi,
+	targetPi:       doInstallPi,
 }
 
 // ── Entry point ───────────────────────────────────────────────────────────────

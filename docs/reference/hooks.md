@@ -21,6 +21,14 @@ Hooks intercept tool calls automatically — no user action required. Some are s
 - A `PostToolUse` hook's result is never waited for or read, so every on-save hook is off for Kimi.
 - A hook that times out, cannot start, or exits anything but 0 or 2 is an **allow**. That is why the registration carries a timeout above the guards' own 44-second scan-budget ceiling, and why `scan-budget.sh` is copied next to the guards that source it.
 
+**Pi** runs the *opencode* modules, unchanged, through one extension entry: `hooks/pi/devexp-extension.js`, installed as `$PI_CODING_AGENT_DIR/extensions/devexp.js` with the modules in `extensions/devexp/` (`cli/internal/hooks/pi.go`). Pi loads only the entry — the directory has no index file and its `package.json` no `pi` key. The entry adapts Pi's events to the opencode contract:
+
+- `tool_call` → each module's `tool.execute.before`; the first throw returns `{ block: true, reason }`, so Pi blocks the call and the model sees the reason, as under opencode. Pi's tool inputs are reshaped first (`toOpencode`): `read`/`write`/`edit` take `path`, resolved the way Pi resolves it (`~`, a leading `@`, the session cwd) into an absolute `filePath`; an edit's `edits[].newText` — in any form Pi accepts — becomes `newString`; Pi's `find` is opencode's `glob`.
+- `tool_result` of a successful `write` or `edit` → the `file.edited` handlers, queued and advisory, as under opencode.
+- It fails closed exactly as `devexp-plugin.js` does: no usable `hooks.json`, or a security guard that will not load, blocks every tool call.
+
+A hook is on for Pi exactly when it is on for opencode; a `pi` block with `"enabled": false` and a `"reason"` turns one off for Pi alone.
+
 ---
 
 ## File Structure
@@ -52,6 +60,10 @@ hooks/
   └── adapter.sh              # Translates Kimi's envelope, runs the guard, fail-closed on anything ambiguous
   └── adapter.test.sh         # The translation, the verdict mapping and every fail-closed path
   └── runner.test.sh          # The acceptance criteria, through a simulation of Kimi's own runHook
+  pi/                         # The Pi extension entry that runs the opencode modules
+  └── devexp-extension.js     # Adapts tool_call / tool_result to the opencode contract; fail-closed
+  └── devexp-extension.test.js # The mapping, the real guards through a stub Pi API, every fail-closed path
+  └── package.json            # {"type":"module"} for Node; never installed
   opencode/                   # One .js module per hook + shared utils + entry point + tests
   └── utils.js                # Shared helpers: scanBudgetMs/startScanBudget, findRoot, which, runLinter, runCommand (async spawn), countLines
   └── secret-guard.js
@@ -119,9 +131,11 @@ hooks/
 | `kimi.timeout` | Seconds, 1..600. Kimi's own default is 30, *below* the guards' scan-budget ceiling, and a timed-out hook does not block — so devexp supplies 45 when the block omits one |
 | `kimi.enabled` | Optional Kimi-only override of `enabled`; `false` for every hook Kimi cannot honour |
 | `kimi.reason` | Why a `kimi.enabled: false` block is off, in the installer's own words — printed on the run that would otherwise have installed it |
+| `pi.enabled` | Optional Pi-only override. Without a `pi` block a hook follows opencode's selection, because Pi runs the opencode module |
+| `pi.reason` | Why a `pi.enabled: false` block is off — printed on the run that would otherwise have installed it |
 | `enabled` | Set to `false` to skip this hook for all users (targets without their own `enabled` override) |
 
-Every key other than `name`, `description` and `enabled` whose value is an object is an **install-target block**, keyed by target id: `claude_code` for Claude Code, `opencode` for opencode, `kimi` for Kimi Code CLI. The Go installer parses them all into `Hook.Targets` (`map[string]hooks.TargetSpec` in `cli/internal/hooks/installer.go`), so a new target is a new sibling block, not a new Go type. Target blocks share one field vocabulary: `event`, `matcher` and `timeout` (Claude Code), `script` (command-based targets), `module` + `export` (JS-plugin targets), `fail_closed`, and the optional per-target `enabled`. Each install asks `EnabledFor(<target>)`: the target block's own `enabled` when set, else the top-level `enabled` (Claude Code too, since #150; before it, Claude Code read only the top-level `enabled`).
+Every key other than `name`, `description` and `enabled` whose value is an object is an **install-target block**, keyed by target id: `claude_code` for Claude Code, `opencode` for opencode, `kimi` for Kimi Code CLI, `pi` for Pi (optional — see above). The Go installer parses them all into `Hook.Targets` (`map[string]hooks.TargetSpec` in `cli/internal/hooks/installer.go`), so a new target is a new sibling block, not a new Go type. Target blocks share one field vocabulary: `event`, `matcher` and `timeout` (Claude Code), `script` (command-based targets), `module` + `export` (JS-plugin targets), `fail_closed`, and the optional per-target `enabled`. Each install asks `EnabledFor(<target>)`: the target block's own `enabled` when set, else the top-level `enabled` (Claude Code too, since #150; before it, Claude Code read only the top-level `enabled`).
 
 ---
 
@@ -524,17 +538,17 @@ the shell side alone.
 
 ## CLI Compatibility
 
-| | Claude Code | opencode | Kimi Code CLI |
-|---|---|---|---|
-| Hook scripts | `hooks/claude-code/*.sh` (one per hook) | `hooks/opencode/*.js` (one module per hook) | the same `hooks/claude-code/*.sh`, behind `hooks/kimi/adapter.sh` |
-| Entry point | Each script registered separately in `settings.json` | `devexp-plugin.js` composes the modules listed in `devexp/hooks.json`; file events arrive through `event` → `file.edited` | Each command registered separately in the marked `[[hooks]]` block of `config.toml` |
-| Installed by `./install.sh` | Yes — enabled hooks, into `~/.claude/settings.json` | Yes — selected modules, into `~/.config/opencode/plugins/` (`devexp.js` + `devexp/`) | Yes — the adapter, the selected guards and `scan-budget.sh` copied into `$KIMI_CODE_HOME/hooks/`, then registered in `config.toml` |
-| Runs from | the install root (clone or user cache) | the installed plugin directory | a **copy** under the Kimi root — a command Kimi cannot run is an allow |
-| Selection | `claude_code.enabled` if set, else `enabled`, minus `hooks.disabled` / wizard deselection | `opencode.enabled` if set, else `enabled`, minus `hooks.disabled` / wizard deselection — so the `graphify-*` hooks are on (turn them off with `hooks.disabled`) | `kimi.enabled` if set, else `enabled`, minus `hooks.disabled` / wizard deselection; a hook with no `kimi` block is simply absent |
-| Hook disabled after install | Stays registered in `settings.json` | Removed on the next install | Removed on the next install, registration and copied script alike |
-| Block mechanism | `exit 2` + stderr | `throw new Error(...)` | `exit 2` + stderr (trimmed, and shown as the reason) |
-| Confirm/ask | `permissionDecision: "ask"` JSON output | Not supported — hard block instead | Not supported — Kimi runs an ask as an allow, so the adapter hard-blocks instead |
-| Timeout behaviour | A timed-out hook does not block | n/a | A timed-out, unstartable or oddly-exiting hook is an **allow**; the registration's timeout clears the scan-budget ceiling |
+| | Claude Code | opencode | Kimi Code CLI | Pi |
+|---|---|---|---|---|
+| Hook scripts | `hooks/claude-code/*.sh` (one per hook) | `hooks/opencode/*.js` (one module per hook) | the same `hooks/claude-code/*.sh`, behind `hooks/kimi/adapter.sh` | the same `hooks/opencode/*.js`, behind `hooks/pi/devexp-extension.js` |
+| Entry point | Each script registered separately in `settings.json` | `devexp-plugin.js` composes the modules listed in `devexp/hooks.json`; file events arrive through `event` → `file.edited` | Each command registered separately in the marked `[[hooks]]` block of `config.toml` | `devexp-extension.js` composes the modules listed in `devexp/hooks.json`; `tool_call` → `tool.execute.before`, `tool_result` of a write/edit → `file.edited` |
+| Installed by `./install.sh` | Yes — enabled hooks, into `~/.claude/settings.json` | Yes — selected modules, into `~/.config/opencode/plugins/` (`devexp.js` + `devexp/`) | Yes — the adapter, the selected guards and `scan-budget.sh` copied into `$KIMI_CODE_HOME/hooks/`, then registered in `config.toml` | Yes — selected modules, into `$PI_CODING_AGENT_DIR/extensions/` (`devexp.js` + `devexp/`) |
+| Runs from | the install root (clone or user cache) | the installed plugin directory | a **copy** under the Kimi root — a command Kimi cannot run is an allow | the installed extension directory |
+| Selection | `claude_code.enabled` if set, else `enabled`, minus `hooks.disabled` / wizard deselection | `opencode.enabled` if set, else `enabled`, minus `hooks.disabled` / wizard deselection — so the `graphify-*` hooks are on (turn them off with `hooks.disabled`) | `kimi.enabled` if set, else `enabled`, minus `hooks.disabled` / wizard deselection; a hook with no `kimi` block is simply absent | `pi.enabled` if set, else opencode's selection, minus `hooks.disabled` / wizard deselection |
+| Hook disabled after install | Stays registered in `settings.json` | Removed on the next install | Removed on the next install, registration and copied script alike | Removed on the next install |
+| Block mechanism | `exit 2` + stderr | `throw new Error(...)` | `exit 2` + stderr (trimmed, and shown as the reason) | the module's `throw`, returned to Pi as `{ block: true, reason }` |
+| Confirm/ask | `permissionDecision: "ask"` JSON output | Not supported — hard block instead | Not supported — Kimi runs an ask as an allow, so the adapter hard-blocks instead | Not supported — hard block, as under opencode |
+| Timeout behaviour | A timed-out hook does not block | n/a | A timed-out, unstartable or oddly-exiting hook is an **allow**; the registration's timeout clears the scan-budget ceiling | n/a — the modules run in Pi's process; `pi -ne` (no extensions) turns them all off |
 
 ---
 

@@ -18,7 +18,7 @@ Or from a clone:
 ./install.sh
 ```
 
-The installer detects Claude Code, opencode and Kimi Code CLI automatically, and installs for every one it finds unless you pass `--target`. Restart your CLI after installation. (For Kimi Code, MCP servers, agents, skills and hooks all install, and `./uninstall.sh` removes them again — see [install.md](install.md#kimi-code-cli) for what Kimi honours less of.)
+The installer detects Claude Code, opencode, Kimi Code CLI and Pi automatically, and installs for every one it finds unless you pass `--target`. Restart your CLI after installation (in Pi, `/reload` also works). (For Kimi Code and Pi, MCP servers, agents, skills and hooks all install, and `./uninstall.sh` removes them again — see [Kimi](install.md#kimi-code-cli) and [Pi](install.md#pi) for what each honours less of.)
 
 ---
 
@@ -54,10 +54,12 @@ We need to let users export their data as CSV. The settings page should have an 
 What it does:
 1. Turns your input into structured user stories and acceptance criteria
 2. Estimates complexity from the actual codebase (files to change, test coverage, risk)
-3. Creates a well-formed ticket on your issue tracker (GitHub Issues, GitLab, Linear, or Jira — auto-detected), recording which release targets it affects
-4. Grooms the new ticket against the codebase: validates its claims and writes a verified execution plan back to it
+3. For a multi-part feature or a new project, writes a tech spec to `docs/specs/<slug>.md` — how the whole thing will be built — and asks you to approve it. Tickets are cut from the approved spec, and any later change to it is recorded as an amendment
+4. Creates a well-formed ticket on your issue tracker (GitHub Issues, GitLab, Linear, or Jira — auto-detected), recording which release targets it affects
+5. Grooms the new ticket against the codebase: validates its claims and writes a verified execution plan back to it
+6. Presents the plan as a slide deck — what will be built, why each decision was made, the steps — and asks you to approve or adjust it
 
-Output: a groomed ticket with an attached execution plan — ready for `/deliver`.
+Output: a groomed, approved ticket with an attached execution plan — ready for `/deliver`.
 
 ---
 

@@ -344,7 +344,7 @@ func TestRepoOpencodeModules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile(entry) error = %v", err)
 	}
-	if !isDevexpEntry(entry) {
+	if !isDevexpEntry(&opencodeKind, entry) {
 		t.Errorf("hooks/opencode/%s lost its header; the installer would refuse to update an installed devexp.js", opencodeEntrySrc)
 	}
 }
@@ -804,9 +804,9 @@ func TestStalePlugins(t *testing.T) {
 				os.WriteFile(p, []byte(content), 0644) //nolint:errcheck
 			}
 			var got []string
-			out := captureOutput(t, func() { got = stalePlugins(pluginsDir, opencodeRegistry(), tt.recorded, tt.keep) })
+			out := captureOutput(t, func() { got = stalePlugins(&opencodeKind, pluginsDir, opencodeRegistry(), tt.recorded, tt.keep) })
 			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("stalePlugins() = %v, want %v", got, tt.want)
+				t.Errorf("stalePlugins(&opencodeKind, ) = %v, want %v", got, tt.want)
 			}
 			if n := strings.Count(out, "left untouched"); n != tt.warns {
 				t.Errorf("warned %d times, want %d:\n%s", n, tt.warns, out)
@@ -822,8 +822,8 @@ func TestOwnedOnDisk_SymlinkedDevexpDir(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(pluginsDir, "devexp")); err != nil {
 		t.Fatal(err)
 	}
-	if got := ownedOnDisk(pluginsDir, opencodeRegistry()); got != nil {
-		t.Errorf("ownedOnDisk() = %v, want nothing inside a symlinked devexp/", got)
+	if got := ownedOnDisk(&opencodeKind, pluginsDir, opencodeRegistry()); got != nil {
+		t.Errorf("ownedOnDisk(&opencodeKind, ) = %v, want nothing inside a symlinked devexp/", got)
 	}
 }
 
@@ -858,7 +858,7 @@ func TestPruneOpencodeDir(t *testing.T) {
 				pluginsDir = filepath.Join(t.TempDir(), "plugins")
 				os.Symlink(real, pluginsDir) //nolint:errcheck
 			}
-			pruneOpencodeDir(pluginsDir, tt.dryRun)
+			pruneOpencodeDir(&opencodeKind, pluginsDir, tt.dryRun)
 			_, err := os.Lstat(dir)
 			if kept := err == nil; kept != tt.wantKept {
 				t.Errorf("devexp/ kept = %v, want %v", kept, tt.wantKept)
@@ -1597,12 +1597,12 @@ func TestRemovePluginFiles_RechecksRoots(t *testing.T) {
 	stale := []string{"devexp/utils.js", "devexp/hooks.json", "devexp/secret-guard.js"}
 
 	var kept []string
-	out := captureOutput(t, func() { kept = removePluginFiles(pluginsDir, stale, "no longer installed", false) })
+	out := captureOutput(t, func() { kept = removePluginFiles(&opencodeKind, pluginsDir, stale, "no longer installed", false) })
 	if len(listTree(t, checkout)) != 3 {
 		t.Errorf("files removed through the symlinked devexp/: %v left", listTree(t, checkout))
 	}
 	if !reflect.DeepEqual(kept, stale) || !strings.Contains(out, "is a symlink") {
-		t.Errorf("removePluginFiles() kept %v, output %q; want all kept with a symlink warning", kept, out)
+		t.Errorf("removePluginFiles(&opencodeKind, ) kept %v, output %q; want all kept with a symlink warning", kept, out)
 	}
 
 	t.Run("a plugins dir swapped for a symlink", func(t *testing.T) {
@@ -1616,7 +1616,7 @@ func TestRemovePluginFiles_RechecksRoots(t *testing.T) {
 		os.Symlink(real, pluginsDir) //nolint:errcheck
 		for _, dryRun := range []bool{false, true} {
 			var kept []string
-			out := captureOutput(t, func() { kept = removePluginFiles(pluginsDir, stale, "no longer installed", dryRun) })
+			out := captureOutput(t, func() { kept = removePluginFiles(&opencodeKind, pluginsDir, stale, "no longer installed", dryRun) })
 			if len(listTree(t, real)) != 2 || !reflect.DeepEqual(kept, stale) {
 				t.Errorf("dryRun=%v: removed through the plugins symlink (kept %v, left %v)", dryRun, kept, listTree(t, real))
 			}

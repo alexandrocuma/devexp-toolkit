@@ -33,6 +33,7 @@ import (
 var uninstallTargets = map[string]func(home string, dryRun bool) error{
 	"opencode": doUninstallOpencode, // hook plugin + legacy flat install only
 	"kimi":     doUninstallKimi,     // the whole install: nothing else knows what is devexp's
+	"pi":       doUninstallPi,       // the whole install, as for Kimi
 }
 
 var (
@@ -52,7 +53,10 @@ removes agents, skills and MCP servers itself.
   kimi      removes the whole install from the Kimi root ($KIMI_CODE_HOME, else
             ~/.kimi-code): agents, skills, the MCP entries devexp still owns,
             the hooks block and scripts, and the manifest. Nothing on disk
-            there says what is devexp's, so the manifest is the only record.`,
+            there says what is devexp's, so the manifest is the only record.
+  pi        removes the whole install from the Pi root ($PI_CODING_AGENT_DIR,
+            else ~/.pi/agent): agents, skills, the MCP entries devexp still
+            owns, the hooks extension, and the manifest.`,
 	Hidden:        true,
 	SilenceUsage:  true,
 	SilenceErrors: true,

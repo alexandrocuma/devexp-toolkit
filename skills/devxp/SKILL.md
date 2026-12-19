@@ -193,11 +193,6 @@ Knowledge graph: <queried — key findings: … / available via /graphify / not 
 Needs you (close these so agents stop guessing):
   1. <file> — <marker> — <what to fill in>
   2. …
-
-Next:
-  Turn an idea or bug into a ticket → /refine "<description>"
-  Build a groomed ticket            → /deliver <ticket-id>
-  Docs drift later                  → /devxp again (refreshes only what changed)
 ```
 
 ---

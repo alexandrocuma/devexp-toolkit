@@ -42,10 +42,15 @@ The first four orchestrators *build* software and `/release` *ships* it; `/monit
 ### `/refine`
 - Structures vague ideas into user stories + acceptance criteria
 - Estimates complexity from the actual codebase
+- **Tech spec** — for a multi-part feature or a greenfield project, writes `docs/specs/<slug>.md` before any ticket exists: architecture, components, data model, interfaces, cross-cutting concerns, milestones and decisions, each section with a stable ID (`S-4.2`). The user approves it; the approval is a commit (or a recorded hash) anyone can diff against, and every later change appends an Amendments row. Tickets are cut from its milestones and name the sections they implement. The spec explains; grooming orients against it. Single atomic changes skip it
 - Creates a structured ticket on GitHub Issues, GitLab, Linear, or Jira (auto-detected)
 - Validates ticket claims against the codebase (via `grooming-agent`)
 - Records **affected release targets** and release impact (store review lead time, cross-target ordering, flag-only rollback) — multi-target or externally-gated releases raise the estimate
-- **Planification** — produces a verified execution plan attached to the ticket. This is the cycle's planning phase; it has no command of its own because a plan with no ticket to attach to is just a document
+- **Planification** — produces a verified execution plan attached to the ticket, including a **Decisions** table (choice · rationale · alternatives · why rejected), a **Risks** section (what could break, blast radius) and a **Diagrams** section with the change's before → after flow as a plain-text edge list. Each step, risk and drawn Decisions cell opens with a bold **short label** of at most five words, and each flow edge label is at most four words: the deck draws these labels as written. The plan's section headings are fixed so the plan deck can find each one by name. This is the cycle's planning phase; it has no command of its own because a plan with no ticket to attach to is just a document
+- **Plan deck and sign-off (Phase 6)** — turns the groomed plan into a self-contained HTML slide deck next to it (`plans/<id>.deck.html`; also published privately where the host CLI can publish pages). The deck is **at most four slides**, each led by a diagram — **What** (before → after flow), **Where** (change map, blast radius), **How** (step graph), **Why** (decision boards, open questions, the ask) — with a one-line headline, at most three captions of at most 12 words and the slide's full plan text in a closed `<details>`. Diagrams hold only the plan's short labels — at most five words per box, four per arrow — never its prose; an item with no label shows its name or number and the sign-off suggests *adjust*. A plan that would need more (over seven steps, over six decisions, or a diagram past 12 nodes) gets no deck: it is too large or not yet well defined, so `/refine` offers **split** or **adjust** instead. Then asks to **approve / adjust / skip** — *adjust* re-grooms and rebuilds the deck, *approve* stamps the plan and comments on the ticket. Produced for M+ estimates, offered for S. `/refine present <ticket>` re-presents an existing plan. `/deliver` shows the approval and only warns when it is missing
+- **Diagram catalog** — each diagram is drawn only from one plan section, so the deck never adds what the plan lacks: before → after flow ← `## Diagrams` (the edge list grooming writes), change map ← `## Files that change` + `## Files confirmed NOT changing`, a decision board per `## Decisions` row, step graph ← `## Execution Steps`, blast radius ← `## Risks` + `## Affected Release Targets`. Every diagram reads top to bottom. Older plans are read by content; a section that cannot be found is stated on its slide with *adjust* suggested. Diagrams are hand-written inline SVG: the deck still opens offline from a file, plan text is escaped inside SVG too (no `<foreignObject>`, script or link built from it), and every `<svg>` carries `role="img"`, a `<title>` and a `<desc>`. The sign-off counts `Diagrams: N`. `TestDeckCatalog_MatchesPlanTemplate` fails CI when the catalog names a heading grooming no longer writes, and `TestShortLabels_LimitsAgree` when the label limits in grooming and the deck drift apart
+- **Epics groom in parallel** — when Phase 4 creates several tickets, each is groomed by its own subagent at the same time, then each plan deck is built the same way and signed off from one list. A groom writes only its own plan and ticket comment; the atlas check runs once before the grooms start, and the memory index, project memory file and graph rebuild run once after they return. A dependency on a sibling ticket is recorded as `Depends on`, not BLOCKED. Without a subagent tool, tickets are groomed one at a time
+- **Handoff list** — an epic's report ends with one row per ticket (plan, deck, groom verdict, approval, start now or after which ticket)
 
 ### `/deliver <ticket>`
 - Loads the groom plan (or runs grooming if missing)
@@ -66,6 +71,7 @@ The first four orchestrators *build* software and `/release` *ships* it; `/monit
 - **Finishes a deferred release.** Previously, declining `/deliver`'s gate left no way to resume without re-running delivery or releasing by hand — the main source of accumulated worktrees. `/release <ticket>` now closes that loop
 - **Preflight is read-only** and reports branch merge state, commits since the last tag, the detected version file and platform, and the *derived* version bump (breaking → major, feat → minor, else patch)
 - **Failure preserves, completion retires** — only a release whose every target is shipped or skipped removes the worktree, plan, groom session, release state and scratch; every failure or pending path keeps them
+- **Retires the tech spec** (Phase 5.5) when the ticket was cut from one and every other ticket in the spec is closed: offers each S-9 decision as an ADR, one at a time (only accepted ones are written, in the repo's ADR directory), then marks the spec `implemented` — all before the release commit, so it ships with the code. Specs stay in place; nothing is written after the tag push
 - **Never auto-resolves a merge conflict**, and never re-pushes a tag without first checking `git ls-remote --tags origin`
 - Invoked by `/deliver` Phase 6 and chained to by the `changelog` agent when a version bump is needed
 
@@ -96,6 +102,7 @@ The first four orchestrators *build* software and `/release` *ships* it; `/monit
 - Safety rules are load-bearing and inlined: validated `[A-Za-z0-9_-]` ids, prefix-anchored globs, never the main checkout / default branch / shared memory, preserve on failure or doubt
 - Primary sources of accumulated trees: failed deliveries, and releases deferred at `/release`'s gate whose branch has since landed
 - A ticket with any target not yet `shipped`/`skipped` in its release state is **live** — merged branch or not — and is never retired
+- Reports **stuck tech specs** — `approved`/`in-build` with every ticket closed — and lists drafts with their age. Report only: specs are never edited or removed by cleanup
 
 ---
 
@@ -144,7 +151,7 @@ If a new command is genuinely needed:
 4. Run `./install.sh` to deploy
 
 Three install facts shape how a skill is written:
-- **Supporting files reach Claude Code and Kimi Code CLI, not opencode.** `references/` and `scripts/` deploy with the whole skill directory, to `~/.claude/skills/<name>/` and to `$KIMI/skills/<name>/`. opencode installs SKILL.md alone, flattened to `~/.config/opencode/commands/<name>.md`, so anything load-bearing belongs in SKILL.md itself.
+- **Supporting files reach Claude Code, Kimi Code CLI and Pi, not opencode.** `references/` and `scripts/` deploy with the whole skill directory, to `~/.claude/skills/<name>/`, `$KIMI/skills/<name>/` and `$PI/skills/<name>/`. Under Pi a skill runs as `/skill:<name>`, and its front matter must pass the Agent Skills rules Pi applies (`TestSkills_LoadCleanlyInPi`). opencode installs SKILL.md alone, flattened to `~/.config/opencode/commands/<name>.md`, so anything load-bearing belongs in SKILL.md itself.
 - **Installed files are written 0644**, so a bundled script is invoked as `bash <path>`, never `./script`.
 - **`disable-model-invocation: true`** keeps a user-only skill's description out of every session's context while leaving `/<name>` invocable.
 
